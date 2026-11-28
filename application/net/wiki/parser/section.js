@@ -1903,14 +1903,16 @@ function module_code(library_namespace) {
 				var promise = wiki_API.expand_transclusion(section_title_token
 						.toString(), options);
 				var set_section_title_link = function(parsed) {
-					if (library_namespace.assert) {
-						library_namespace.assert(parsed.type === 'plain'
-								&& parsed[0].type === 'section_title');
+					if (parsed.type !== 'plain'
+							|| parsed[0].type !== 'section_title') {
+						console.trace([ parsed, parsed.toString(), parsed[0],
+								parsed[0].toString() ]);
 					}
-					section_title_link = wiki_API.section_link(parsed[0]
+					section_title_link = wiki_API.section_link(Array
+							.isArray(parsed[0]) ? parsed[0]
 					// @see wiki_element_toString.section_title @
 					// CeL.application.net.wiki.parser.wikitext
-					.join(''), options);
+					.join('') : parsed[0].toString(), options);
 					if (false) {
 						console
 								.trace([ section_title_token.toString(),

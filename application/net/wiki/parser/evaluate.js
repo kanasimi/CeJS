@@ -46,6 +46,8 @@ function module_code(library_namespace) {
 	// --------------------------------------------------------------------------------------------
 
 	function is_invalid_page_title(page_title_string) {
+		if (!page_title_string && page_title_string !== 0)
+			return true;
 		// e.g., "{{#ifexist: A#C | exists | doesn't exist }}"
 		page_title_string = page_title_string.replace(/#.*$/, '').trim();
 		return !page_title_string
@@ -260,6 +262,14 @@ function module_code(library_namespace) {
 		if (!parsed)
 			return parsed === undefined ? '' : /* 0 || '' */parsed;
 
+		if (parsed.template_depth_now >= 1
+				&& parsed.template_depth_now !== template_depth_now) {
+			library_namespace
+					.warn('evaluate_parsed: template_depth_now mismatch: '
+							+ parsed.template_depth_now + ' !== '
+							+ template_depth_now);
+		}
+
 		if (parsed.evaluate) {
 			return parsed.evaluate(options, template_depth_now);
 		}
@@ -271,6 +281,7 @@ function module_code(library_namespace) {
 		parsed = convert_parameter(parsed, options.template_token_called
 				&& options.template_token_called.parameters, options);
 
+		// console.trace([ parsed.toString(), template_depth_now ]);
 		var promise = for_each_subelement.call(parsed, 'magic_word_function',
 		//
 		function(token) {
@@ -280,15 +291,24 @@ function module_code(library_namespace) {
 				_token = wiki_API.parse(_token, options);
 			}
 
-			var braces_diff = _token.toString().replace(/{{/g, '').length
-					- _token.toString().replace(/}}/g, '').length;
-			if (braces_diff
+			function get_braces_diff(token) {
+				token = token.toString();
+				token = token.replace(/{{{[^{}]+}}}/g, '').replace(
+						/{{[^{}]+}}/g, '');
+				if (token.length > 500)
+					return;
+				return token.replace(/}}/g, '').length
+						- token.replace(/{{/g, '').length;
+			}
+
+			var _token_braces_diff = get_braces_diff(_token);
+			var token_braces_diff;
+			if (_token_braces_diff && _token_braces_diff
 			//
-			&& braces_diff !== token.toString().replace(/{{/g, '').length
-			//
-			- token.toString().replace(/}}/g, '').length) {
+			!== (token_braces_diff = get_braces_diff(token))) {
 				library_namespace.error('evaluate_parsed: '
-						+ 'Perhaps bad converting:\n' + token.toString()
+						+ 'Perhaps bad converting: ' + token_braces_diff + '→'
+						+ _token_braces_diff + ' \n' + token.toString()
 						+ '\n→\n' + _token.toString());
 			}
 			return _token;
@@ -936,8 +956,8 @@ function module_code(library_namespace) {
 			var template_name = token[0].toString();
 			var promise = expand_transclusion(typeof token[0] === 'string'
 			// for "/header", token.page_title !== token[0].toString()
-			&& token.name.startsWith('/') ? token.page_title : token[0],
-					options, template_depth_now);
+			&& /^\//.test(token.name) ? token.page_title : token[0], options,
+					template_depth_now);
 			if (!library_namespace.is_thenable(promise)) {
 				if (false) {
 					Error.stackTraceLimit = Infinity;
@@ -990,7 +1010,7 @@ function module_code(library_namespace) {
 				});
 				console.trace(some_sub_token_not_evaluated);
 			}
-			var page_title = token.page_title.toString();
+			var page_title = token.page_title && token.page_title.toString();
 			// @see PATTERN_page_name @ CeL.application.net.wiki.namespace
 			if (is_invalid_page_title(page_title)) {
 				library_namespace.warn('expand_transclusion: '
@@ -1170,7 +1190,18 @@ function module_code(library_namespace) {
 			// console.trace(parsed.toString());
 			if (parsed.has_shell)
 				parsed = parsed[0];
-			parsed = evaluate_parsed(parsed, options, template_depth_now);
+			parsed = evaluate_parsed(parsed, options,
+			/**
+			 * <code>
+
+			e.g., `node 20201008.fix_anchor.js use_language=en　"check_page=2026 FIFA U-17 World Cup"`
+			get 'p{{ safesubst:#if:|1|2}}'
+			而 {{p2}} → {{{2}}} 會獲得 '{{ safesubst:p{{ safesubst:#if:|1|2}}| |}}'
+			造成循環。
+
+			</code>
+			 */
+			parsed.template_depth_now || template_depth_now);
 			if (options.detect_user_and_date_using_template
 					&& parsed.toString().includes('~~~')) {
 				var user_and_date = get_user_and_date(
@@ -1609,7 +1640,7 @@ function module_code(library_namespace) {
 		},
 		F : function(date_value, options) {
 			var session = wiki_API.session_of_options(options);
-			var language = session && session.language;
+			var language = session && session.language || wiki_API.language;
 			if (language === 'zh' || language === 'ja') {
 				return (1 + date_value.getUTCMonth()) + '月';
 			}
@@ -2058,6 +2089,11 @@ function module_code(library_namespace) {
 
 			// ----------------------------------------------------------------
 
+		case 'CONTENTLANGUAGE':
+			// e.g, 'zh', 'en', 'ja'
+			var language = session && session.language || wiki_API.language;
+			return language;
+
 		case 'FORMATNUM':
 			// [[mw:Help:Magic_words#Formatting]]
 			var number = get_parameter_String(1);
@@ -2080,9 +2116,13 @@ function module_code(library_namespace) {
 				return number.replace(/,/g, '');
 			}
 
-			var thousands_separator = THOUSANDS_SEPARATOR[wiki_API.language]
+			var thousands_separator = session
+					&& THOUSANDS_SEPARATOR[session.language]
+					|| THOUSANDS_SEPARATOR[wiki_API.language]
 					|| THOUSANDS_SEPARATOR.ISO;
-			var decimal_separator = DECIMAL_SEPARATOR[wiki_API.language]
+			var decimal_separator = session
+					&& DECIMAL_SEPARATOR[session.language]
+					|| DECIMAL_SEPARATOR[wiki_API.language]
 					|| DECIMAL_SEPARATOR.ISO;
 			if (false && !buggy_toLocaleString)
 				return (+matched[1]).toLocaleString('en')
@@ -2848,9 +2888,10 @@ function module_code(library_namespace) {
 			// assert: Has library_namespace.gettext()
 			var check_plurality = function check_plurality(value) {
 				var session = wiki_API.session_of_options(options);
-				// console.trace(token, value, (session || wiki_API).language);
+				var language = session && session.language || wiki_API.language;
+				// console.trace(token, value, language);
 				value = library_namespace.gettext.adapt_plural('{{PLURAL:'
-						+ value + '|2|3}}', [], (session || wiki_API).language);
+						+ value + '|2|3}}', [], language);
 				// console.trace(value);
 				value = get_parameter_String(+value, true);
 				// console.trace(value);
