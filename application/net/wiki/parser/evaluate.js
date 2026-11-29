@@ -292,7 +292,7 @@ function module_code(library_namespace) {
 			}
 
 			function get_braces_diff(token) {
-				token = token.toString();
+				token = String(token);
 				token = token.replace(/{{{[^{}]+}}}/g, '').replace(
 						/{{[^{}]+}}/g, '');
 				if (token.length > 500)
