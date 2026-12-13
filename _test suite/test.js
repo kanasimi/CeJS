@@ -6617,7 +6617,7 @@ function test_wiki() {
 				return CeL.wiki.expand_transclusion('{{subst:Uw-ai1}}', options);
 			}).then(function (parsed) {
 				//console.trace(parsed.toString());
-				assert([false, parsed.toString().includes('noinclude')], 'CeL.wiki.expand_transclusion() {{sub<noinclude></noinclude>st:REVISIONUSER}}');
+				assert([false, String(parsed).includes('noinclude')], 'CeL.wiki.expand_transclusion() {{sub<noinclude></noinclude>st:REVISIONUSER}}');
 			});
 
 			promise = promise.then(function () {
@@ -6702,7 +6702,7 @@ function test_wiki() {
 			promise = promise.then(function () {
 				return CeL.wiki.expand_transclusion("ABC {{#ifexist: ABC | exists | doesn't exist }}, __NOT_EXIST_PAGE {{#ifexist: __NOT_EXIST_PAGE | exists | doesn't exist }}, A#C {{#ifexist: A#C | exists | doesn't exist }}, A[C {{#ifexist: A[C | exists | doesn't exist }}, a{|b {{#ifexist: a{{{!}}b | exists | doesn't exist }}", options);
 			}).then(function (parsed) {
-				assert(["ABC exists, __NOT_EXIST_PAGE doesn't exist, A#C exists, A[C doesn't exist, a{|b doesn't exist", parsed.toString()], 'CeL.wiki.expand_transclusion(zhwiki) {{#ifexist:}}');
+				assert(["ABC exists, __NOT_EXIST_PAGE doesn't exist, A#C exists, A[C doesn't exist, a{|b doesn't exist", String(parsed)], 'CeL.wiki.expand_transclusion(zhwiki) {{#ifexist:}}');
 			});
 
 			promise = promise.then(function () {

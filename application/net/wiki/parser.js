@@ -902,6 +902,8 @@ function module_code(library_namespace) {
 				}
 			}, wiki_API.add_session_to_options(session, options));
 			check_if_result_is_thenable(result);
+
+			return result;
 		}
 
 		var overall_resolve, overall_reject;

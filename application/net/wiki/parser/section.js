@@ -1794,6 +1794,7 @@ function module_code(library_namespace) {
 				library_namespace.error('get_all_anchors: '
 				//
 				+ wiki_API.title_link_of(options) + ': ' + error.message);
+				return error;
 			});
 		}
 

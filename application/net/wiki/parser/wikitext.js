@@ -5664,19 +5664,21 @@ function module_code(library_namespace) {
 		if (token.type !== parsed.type) {
 			library_namespace.warn('inplace_reparse_element: ['
 			//
-			+ token.type + '] ' + token.toString().slice(0, 400)
+			+ token.type + '] ' + token.toString().slice(0, 80000)
 			//
 			+ '\n⭢ [' + parsed.type + '] '
 			//
 			+ (token.toString() === parsed.toString() ? '(the same wikitext)'
 			//
-			: parsed.toString().slice(0, 400)));
-			// Error.stackTraceLimit = Infinity;
+			: parsed.toString().slice(0, 80000)));
+			Error.stackTraceLimit = Infinity;
 			throw new Error('inplace_reparse_element: token.type: '
-					+ token.type + '⭢' + parsed.type);
+					+ token.type + ' ⭢ ' + parsed.type);
 		}
 
-		token.truncate();
+		if (Array.isArray(token)) {
+			token.truncate();
+		}
 
 		Object.assign(token, parsed);
 		return token;

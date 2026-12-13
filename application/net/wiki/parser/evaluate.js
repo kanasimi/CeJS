@@ -231,10 +231,18 @@ function module_code(library_namespace) {
 
 		token = evaluate_parser_function_token.call(token, options,
 				template_depth_now);
-		if (wiki_API.wiki_error.has_error(token)) {
-			return token.toString();
+
+		function check_wiki_error(token) {
+			if (wiki_API.wiki_error.has_error(token)) {
+				return token.toString();
+			}
+			return token;
 		}
-		return token;
+
+		if (library_namespace.is_thenable(token)) {
+			return token.then(check_wiki_error);
+		}
+		return check_wiki_error(token);
 	}
 
 	function set_shell(parsed) {
@@ -280,6 +288,17 @@ function module_code(library_namespace) {
 		parsed = set_shell(parsed);
 		parsed = convert_parameter(parsed, options.template_token_called
 				&& options.template_token_called.parameters, options);
+
+		Error.stackTraceLimit = Infinity;
+		var stack = new Error(new Date().toISOString()).stack;
+		Error.stackTraceLimit = 10;
+		if (false && (/if a parameter is out of calculable bounds[\s\S]+?2: if index code is unrecognized, return error/
+				.test(parsed) || String(parsed)
+				.includes(
+						'<span class="error">Error when using &#123;&#123;[[Template:Inflation|Inflation]]&#125;&#125;:'))) {
+			stack = new Error(new Date().toISOString()).stack;
+			console.trace('' + parsed);
+		}
 
 		// console.trace([ parsed.toString(), template_depth_now ]);
 		var promise = for_each_subelement.call(parsed, 'magic_word_function',
@@ -336,6 +355,10 @@ function module_code(library_namespace) {
 		// Error.stackTraceLimit = Infinity;
 		// console.trace([ parsed.toString(), parsed, promise ]);
 		// Error.stackTraceLimit = 10;
+		if (false && stack) {
+			console.log(stack);
+			console.trace('' + parsed);
+		}
 		return library_namespace.is_thenable(promise)
 		//
 		? promise.then(return_parsed) : return_parsed();
@@ -426,6 +449,9 @@ function module_code(library_namespace) {
 	function simplify_transclusion(wikitext, template_token_called, options,
 			template_depth_now) {
 		options = library_namespace.setup_options(options);
+		if ('test inplace_reparse_element') {
+			// wiki_API.inplace_reparse_element(template_token_called, options);
+		}
 
 		// console.trace(template_token_called);
 		// console.trace(template_token_called[0].toString(),
@@ -528,9 +554,15 @@ function module_code(library_namespace) {
 			// 多次嵌套時，template_token_called 可能已被 convert_parameter()過，
 			// 必須更新 template_token_called.parameters。
 			// e.g., [[Template:Uw-blockindef]] 嵌套 [[Template:Uw-block]]
-			if (false && options.template_token_called) {
-				console.trace([ '' + options.template_token_called,
-						'' + template_token_called ]);
+			if (false
+			// && options.template_token_called)
+			&& String(template_token_called).includes(
+			// `node 20201008.fix_anchor.js use_language=en "check_page=Ayan
+			// (film)"`
+			'{{round|{{#expr:{{inflation|IN|80E7|2009<!--')
+					&& options.template_token_called) {
+				console.trace([ String(options.template_token_called),
+						String(template_token_called) ]);
 			}
 			wiki_API.inplace_reparse_element(template_token_called, options);
 			options = library_namespace.new_options(options);
@@ -924,7 +956,10 @@ function module_code(library_namespace) {
 				return token;
 			}
 
-			// console.trace(expanded_token);
+			if (false && 'test inplace_reparse_element')
+				wiki_API.inplace_reparse_element(token, options);
+			if (false && 'test inplace_reparse_element')
+				wiki_API.inplace_reparse_element(eligible, options);
 			// Error.stackTraceLimit = 10;
 			if (!expanded_token)
 				return expanded_token;
@@ -943,7 +978,10 @@ function module_code(library_namespace) {
 				return expanded_token.then(fetch_and_resolve_template);
 			}
 
-			// console.trace(expanded_token);
+			if (false && 'test inplace_reparse_element')
+				wiki_API.inplace_reparse_element(token, options);
+			if (false && 'test inplace_reparse_element')
+				wiki_API.inplace_reparse_element(eligible, options);
 			return fetch_and_resolve_template(expanded_token);
 		}, {
 			// for get_template_depth_now_of_token(token)
@@ -1035,6 +1073,8 @@ function module_code(library_namespace) {
 				return token;
 			}
 
+			if (false && 'test inplace_reparse_element')
+				wiki_API.inplace_reparse_element(token, options);
 			return new Promise(function(resolve, reject) {
 				function check_template_data(page_data, error) {
 					if (error) {
@@ -1047,7 +1087,9 @@ function module_code(library_namespace) {
 					}
 
 					if (false) {
-						console.trace('解析並登記模板資料: '
+						console.log(options.abnormal_page_cache);
+						console.log(stack);
+						console.trace(new Date().toISOString() + ' 解析並登記模板資料: '
 								+ wiki_API.title_link_of(page_title) + '。');
 					}
 					var parsed = simplify_transclusion(page_data, token,
@@ -1259,13 +1301,15 @@ function module_code(library_namespace) {
 				// parsed.template_depth_now = template_depth_now;
 			}
 			// console.trace(parsed.toString());
+
 			return parsed;
 		}
 
 		// ------------------------------------------------
 
 		// Error.stackTraceLimit = Infinity;
-		// console.trace(promise);
+		// console.trace([promise, wikitext, wikitext.toString(),
+		// wikitext.parent?.toString()]);
 		// Error.stackTraceLimit = 10;
 		if (!library_namespace.is_thenable(promise))
 			return return_evaluated();
@@ -1537,6 +1581,15 @@ function module_code(library_namespace) {
 	// @see convert_MathML @ CeL.application.math
 	function eval_expr(expression) {
 		// console.trace(expression);
+		expression = expression
+		// 有時會出現註解。原因待查。
+		// 去除註解。 Remove comments. "<!-- comment -->"
+		.replace(/<\!--[\s\S]*?-->/g, '')
+		// 去掉不起作用的元素。
+		// .replace(/<nowiki\s*>[\s\S]*<\/nowiki>/g, '')
+		// .replace(/<\/?nowiki(?:\s[^<>]*)?>/g, '')
+		;
+
 		var error_occurred;
 		while (true) {
 			var new_expression = expression;
@@ -1715,9 +1768,17 @@ function module_code(library_namespace) {
 		template_depth_now = get_template_depth_now_of_token(token,
 				template_depth_now) || 0;
 
+		/**
+		 * 回傳尚未實作 (Not Yet Implemented) 訊息時使用。
+		 * 
+		 * @param {String}[reason]
+		 *            出錯原因。
+		 * @returns {Array}token
+		 */
 		function NYI(reason) {
 			// delete token.expand;
 			token.not_evaluated = reason || true;
+			// token.skip_inner = true;
 			if (!options) {
 				return token;
 			}
@@ -1783,40 +1844,62 @@ function module_code(library_namespace) {
 		}
 
 		function value_to_String(value, allow_thenable, as_key) {
-			function return_parameter(value) {
-				if (Array.isArray(value)) {
-					for_each_subelement.call(value, function(token) {
-						if (token.type === 'comment')
-							return for_each_subelement.remove_token;
-
-						if (token.type === 'magic_word_function') {
-							return evaluate_magic_word_function(token, options,
-									template_depth_now);
-						}
-					}, {
-						modify : true
-					});
-
-					if (as_key) {
-						var extensiontag_hash = session
-								&& session.configurations.extensiontag_hash
-								|| wiki_API.wiki_extensiontags;
-						for_each_subelement.call(value, function(token) {
-							if (token.type in {
-								tag : true,
-								tag_single : true
-							} && token.tag.toLowerCase() in extensiontag_hash) {
-								value.has_extensiontag = true;
-								return for_each_subelement.exit;
-							}
-						});
-						if (value.has_extensiontag)
-							return value;
-					}
+			function filter_tokens(value) {
+				if (!Array.isArray(value)) {
+					return return_parameter(value);
 				}
 
+				var promise = for_each_subelement.call(value, function(token) {
+					if (token.type === 'comment')
+						return for_each_subelement.remove_token;
+
+					if (token.type === 'magic_word_function') {
+						return evaluate_magic_word_function(token, options,
+								template_depth_now);
+					}
+				}, {
+					modify : true
+				});
+
+				if (!as_key) {
+					return library_namespace.is_thenable(promise) ? promise
+							.then(return_parameter) : return_parameter(value);
+				}
+
+				if (library_namespace.is_thenable(promise)) {
+					promise = promise.then(function(value) {
+						return filter_tokens_for_key(value);
+					});
+					return promise;
+				}
+				return filter_tokens_for_key(value);
+			}
+
+			function filter_tokens_for_key(value) {
+				var promise = for_each_subelement.call(value, function(token) {
+					var extensiontag_hash = session
+							&& session.configurations.extensiontag_hash
+							|| wiki_API.wiki_extensiontags;
+
+					if (token.type in {
+						tag : true,
+						tag_single : true
+					} && token.tag.toLowerCase() in extensiontag_hash) {
+						value.has_extensiontag = true;
+						return for_each_subelement.exit;
+					}
+				});
+
+				return library_namespace.is_thenable(promise) ? promise
+						.then(return_parameter) : return_parameter(value);
+			}
+
+			function return_parameter(value) {
+				if (value.has_extensiontag)
+					return value;
+
 				value = String(value || value === 0 ? value : '');
-				// console.trace([ '' + token, token ]);
+				// console.trace([ '' + token, token, value ]);
 				// var is_parser_function = token.name.startsWith('#');
 				// if (!is_parser_function)
 				value = value.trim();
@@ -1827,13 +1910,18 @@ function module_code(library_namespace) {
 			var _value =
 			// /[{}]/.test(value) &&
 			expand_transclusion(value, options, template_depth_now);
-			if (!library_namespace.is_thenable(_value)) {
-				// console.trace(_value);
-				value = return_parameter(_value);
-			} else if (allow_thenable) {
-				value = _value.then(return_parameter);
+			if (library_namespace.is_thenable(_value)) {
+				value = _value.then(filter_tokens);
 			} else {
-				value = return_parameter(value);
+				// console.trace(_value);
+				value = filter_tokens(_value);
+			}
+
+			if (!allow_thenable && library_namespace.is_thenable(value)) {
+				library_namespace.debug(
+						'未允許 thenable，但 expand_transclusion() 取得 Promise！\n'
+								+ String(value).slice(0, 200), 1,
+						'value_to_String');
 			}
 			return value;
 		}
@@ -2098,48 +2186,63 @@ function module_code(library_namespace) {
 			// [[mw:Help:Magic_words#Formatting]]
 			var number = get_parameter_String(1);
 			var type = get_parameter_String(2);
-
-			if (type === 'LOSSLESS') {
-				return number;
-			}
-
-			var matched = number.match(/^([\s\S]+?)\.(.+)?$/)
-					|| number.match(/^([\d,]+?)(?:\.(\d*))?$/);
-			if (!matched) {
-				// e.g.,
-				// '{{formatnum:abs({{#invoke:String|str_find|source=Wikipedia:互助客栈/其他|:}})-1}}'
-				return NYI();
-			}
-
-			// TODO: 此為有缺陷的極精簡版。
-			if (type === 'R' || type === 'NOSEP') {
-				return number.replace(/,/g, '');
-			}
-
-			var thousands_separator = session
-					&& THOUSANDS_SEPARATOR[session.language]
-					|| THOUSANDS_SEPARATOR[wiki_API.language]
-					|| THOUSANDS_SEPARATOR.ISO;
-			var decimal_separator = session
-					&& DECIMAL_SEPARATOR[session.language]
-					|| DECIMAL_SEPARATOR[wiki_API.language]
-					|| DECIMAL_SEPARATOR.ISO;
-			if (false && !buggy_toLocaleString)
-				return (+matched[1]).toLocaleString('en')
-						+ (matched[2] ? decimal_separator + matched[2] : '');
-			// digits
-			// matched[1] maybe null
-			matched[1] = (matched[1] || '').chars();
-			for (var index = matched[1].length, numbers = 0; index > 0; index--) {
-				if (!/^\d$/.test(matched[1][index])) {
-					numbers = 0;
-				} else if (++numbers === 3) {
-					matched[1].splice(index, 0, thousands_separator);
-					numbers = 0;
+			var handle_FORMATNUM = function(number, type) {
+				if (type === 'LOSSLESS') {
+					return number;
 				}
+
+				var matched = number.match(/^([\s\S]+?)\.(.+)?$/)
+						|| number.match(/^([\d,]+?)(?:\.(\d*))?$/);
+				if (!matched) {
+					// e.g.,
+					// '{{formatnum:abs({{#invoke:String|str_find|source=Wikipedia:互助客栈/其他|:}})-1}}'
+					return NYI();
+				}
+
+				// TODO: 此為有缺陷的極精簡版。
+				if (type === 'R' || type === 'NOSEP') {
+					return number.replace(/,/g, '');
+				}
+
+				var thousands_separator = session
+						&& THOUSANDS_SEPARATOR[session.language]
+						|| THOUSANDS_SEPARATOR[wiki_API.language]
+						|| THOUSANDS_SEPARATOR.ISO;
+				var decimal_separator = session
+						&& DECIMAL_SEPARATOR[session.language]
+						|| DECIMAL_SEPARATOR[wiki_API.language]
+						|| DECIMAL_SEPARATOR.ISO;
+				if (false && !buggy_toLocaleString)
+					return (+matched[1]).toLocaleString('en')
+							+ (matched[2] ? decimal_separator + matched[2] : '');
+				// digits
+				// matched[1] maybe null
+				matched[1] = (matched[1] || '').chars();
+				for (var index = matched[1].length, numbers = 0; index > 0; index--) {
+					if (!/^\d$/.test(matched[1][index])) {
+						numbers = 0;
+					} else if (++numbers === 3) {
+						matched[1].splice(index, 0, thousands_separator);
+						numbers = 0;
+					}
+				}
+				return matched[1].join('')
+						+ (matched[2] ? decimal_separator + matched[2] : '');
+			};
+
+			if (library_namespace.is_thenable(number)
+					|| library_namespace.is_thenable(type)) {
+				if (!allow_promise) {
+					return NYI();
+				}
+				return Promise.resolve(number).then(function(_number) {
+					number = _number;
+					return type;
+				}).then(function(_type) {
+					return handle_FORMATNUM(number, _type);
+				});
 			}
-			return matched[1].join('')
-					+ (matched[2] ? decimal_separator + matched[2] : '');
+			return handle_FORMATNUM(number, type);
 
 			// ----------------------------------------------------------------
 
@@ -2248,9 +2351,6 @@ function module_code(library_namespace) {
 			// ----------------------------------------------------------------
 
 		case '#if':
-			if (false) {
-				console.trace([ '#if%', token, get_parameter_String(1) ]);
-			}
 			var eval_if = function(is_true) {
 				token = token.parameters[is_true ? 2 : 3] || '';
 				token = wiki_API.trim_token(token);
@@ -2376,8 +2476,13 @@ function module_code(library_namespace) {
 		case '#expr':
 			var expression = get_parameter_String(1, true);
 			if (library_namespace.is_thenable(expression)) {
-				return NYI();
-				return expression.then(eval_expr);
+				expression = expression.then(eval_expr);
+				if (false) {
+					expression = NYI();
+					// assert: expression === token
+					expression.skip_inner = true;
+				}
+				return expression;
 			}
 			return eval_expr(expression);
 
@@ -2434,7 +2539,9 @@ function module_code(library_namespace) {
 					}
 					if (found || key === parameter.key) {
 						if (library_namespace.is_thenable(value)) {
-							return NYI();
+							return value.then(function(value) {
+								return wiki_API.trim_token(value);
+							});
 						}
 						return wiki_API.trim_token(value);
 					}
@@ -2463,11 +2570,15 @@ function module_code(library_namespace) {
 				default_value = get_parameter_String(default_value_candidate,
 						true);
 			}
-			if (promise.length > 0
-					|| library_namespace.is_thenable(default_value)) {
+			if (library_namespace.is_thenable(default_value)
+			// || promise.length > 0
+			) {
 				return NYI();
 			}
-			return wiki_API.trim_token(default_value);
+			default_value = wiki_API.trim_token(default_value);
+			// typeof default_value: string
+			default_value = wiki_API.parse(default_value, options);
+			return default_value;
 
 			// ----------------------------------------------------------------
 
@@ -2847,6 +2958,18 @@ function module_code(library_namespace) {
 					return NYI();
 				}
 				if (library_namespace.is_thenable(promise)) {
+					if (options.allow_promise) {
+						promise = promise.then(function(result) {
+							if (Array.isArray(result)) {
+								result.template_depth_now
+								//
+								= template_depth_now + 1;
+							}
+							return result;
+						});
+						return promise;
+					}
+
 					library_namespace.error('evaluate_parser_function_token: '
 							+ 'Need use async function to evaluate: ' + token);
 					token.not_evaluated = true;
