@@ -564,6 +564,7 @@ function module_code(library_namespace) {
 				console.trace([ String(options.template_token_called),
 						String(template_token_called) ]);
 			}
+
 			wiki_API.inplace_reparse_element(template_token_called, options);
 			options = library_namespace.new_options(options);
 			// 紀錄正呼叫的 template token。
@@ -894,6 +895,7 @@ function module_code(library_namespace) {
 			// temp
 			parsed = options;
 			options = {
+				// options.allow_thenable
 				allow_promise : true,
 				set_not_evaluated : true
 			};
@@ -1092,9 +1094,10 @@ function module_code(library_namespace) {
 						console.trace(new Date().toISOString() + ' 解析並登記模板資料: '
 								+ wiki_API.title_link_of(page_title) + '。');
 					}
-					var parsed = simplify_transclusion(page_data, token,
-					//
-					options,
+					var parsed = simplify_transclusion(page_data, token, Object
+							.assign({
+								ignore_reparse_type_mismatch : true,
+							}, options),
 					// 當前迭代呼叫層數 = template_depth_now + 1: 已經 `session.page()`
 					// 展開過一次。
 					template_depth_now + 1);
@@ -1217,7 +1220,16 @@ function module_code(library_namespace) {
 						delete session.templates_now_fetching[page_title];
 						check_template_data_list.forEach(function(
 								check_template_data) {
-							check_template_data(page_data, error);
+							try {
+								check_template_data(page_data, error);
+							} catch (e) {
+								library_namespace.error(
+								//
+								'fetch_and_resolve_template: '
+										+ wiki_API.title_link_of(page_title)
+										+ ': ' + e);
+								console.trace(token.toString());
+							}
 						});
 					}, page_options);
 				}, Object.assign({
@@ -1895,7 +1907,7 @@ function module_code(library_namespace) {
 			}
 
 			function return_parameter(value) {
-				if (value.has_extensiontag)
+				if (value && value.has_extensiontag)
 					return value;
 
 				value = String(value || value === 0 ? value : '');
@@ -1917,7 +1929,8 @@ function module_code(library_namespace) {
 				value = filter_tokens(_value);
 			}
 
-			if (!allow_thenable && library_namespace.is_thenable(value)) {
+			if ((!options || !options.allow_promise)
+					&& library_namespace.is_thenable(value)) {
 				library_namespace.debug(
 						'未允許 thenable，但 expand_transclusion() 取得 Promise！\n'
 								+ String(value).slice(0, 200), 1,
@@ -1978,6 +1991,27 @@ function module_code(library_namespace) {
 			if (need_full_test)
 				return value_to_String(parameter, allow_thenable, as_key);
 		}
+
+		function general_handle_eval(handle_eval, _options) {
+			var arg_list = [], has_thenable;
+			var arg_count = handle_eval.length || 1;
+
+			for (var index = 1; index <= arg_count; index++) {
+				var value = get_parameter_String(index);
+				arg_list.push(value);
+				has_thenable = has_thenable
+						|| library_namespace.is_thenable(value);
+			}
+
+			if (has_thenable) {
+				return Promise.all(arg_list).then(function(result) {
+					return handle_eval.apply(null, result);
+				});
+			}
+			return handle_eval.apply(null, arg_list);
+		}
+
+		// --------------------------------------------------------------------
 
 		function get_page_data() {
 			if (options
@@ -2141,10 +2175,12 @@ function module_code(library_namespace) {
 		case '#len':
 			// {{#len:string}}
 
-			// TODO: ags such as <nowiki> and other tag extensions will always
+			// TODO: args such as <nowiki> and other tag extensions will always
 			// have a length of zero, since their content is hidden from the
 			// parser.
-			return get_parameter_String(1).length;
+			return general_handle_eval(function(string) {
+				return string.length;
+			});
 
 		case '#sub':
 			// {{#sub:string|start|length}}
@@ -2153,27 +2189,38 @@ function module_code(library_namespace) {
 					: get_parameter_String(1).slice(get_parameter_String(2));
 
 		case 'LC':
-			return get_parameter_String(1).toLowerCase();
+			return general_handle_eval(function(string) {
+				return string.toLowerCase();
+			});
 
 		case 'UC':
-			return get_parameter_String(1).toUpperCase();
+			return general_handle_eval(function(string) {
+				return string.toUpperCase();
+			});
 
 		case 'LCFIRST':
-			return get_parameter_String(1).replace(/^./, function(fc) {
-				return fc.toLowerCase();
+			return general_handle_eval(function(string) {
+				return string.replace(/^./, function(fc) {
+					return fc.toLowerCase();
+				});
 			});
 
 		case 'UCFIRST':
-			return get_parameter_String(1).replace(/^./, function(fc) {
-				return fc.toUpperCase();
+			return general_handle_eval(function(string) {
+				return string.replace(/^./, function(fc) {
+					return fc.toUpperCase();
+				});
 			});
 
 		case 'PADLEFT':
-			return get_parameter_String(1).padStart(get_parameter_String(2),
-					get_parameter_String(3) || '0');
+			return general_handle_eval(function(string, length, padString) {
+				return string.padStart(length, padString || '0');
+			});
+
 		case 'PADRIGHT':
-			return get_parameter_String(1).padEnd(get_parameter_String(2),
-					get_parameter_String(3) || '0');
+			return general_handle_eval(function(string, length, padString) {
+				return string.padEnd(length, padString || '0');
+			});
 
 			// ----------------------------------------------------------------
 
@@ -2186,7 +2233,7 @@ function module_code(library_namespace) {
 			// [[mw:Help:Magic_words#Formatting]]
 			var number = get_parameter_String(1);
 			var type = get_parameter_String(2);
-			var handle_FORMATNUM = function(number, type) {
+			var handle_eval = function(number, type) {
 				if (type === 'LOSSLESS') {
 					return number;
 				}
@@ -2239,10 +2286,10 @@ function module_code(library_namespace) {
 					number = _number;
 					return type;
 				}).then(function(_type) {
-					return handle_FORMATNUM(number, _type);
+					return handle_eval(number, _type);
 				});
 			}
-			return handle_FORMATNUM(number, type);
+			return handle_eval(number, type);
 
 			// ----------------------------------------------------------------
 
@@ -2292,66 +2339,69 @@ function module_code(library_namespace) {
 
 		case '#dateformat':
 		case '#formatdate':
-			var date = new Date(get_parameter_String(1) + ' UTC');
-			var type = get_parameter_String(2);
-			// console.trace([ get_parameter_String(1), date, type ]);
+			return general_handle_eval(function(_date, type) {
+				var date = new Date(_date + ' UTC');
+				// console.trace([ _date, date, type ]);
 
-			// TODO: 此為有缺陷的極精簡版。
-			switch (type) {
-			case 'ISO 8601':
-				return date.format('%Y-%2m-%2d', {
-					zone : 0
+				// TODO: 此為有缺陷的極精簡版。
+				switch (type) {
+				case 'ISO 8601':
+					return date.format('%Y-%2m-%2d', {
+						zone : 0
+					});
+
+				case 'ymd':
+					type = '%Y %B %d';
+					break;
+
+				case 'dmy':
+					type = '%d %B %Y';
+					break;
+
+				case 'mdy':
+					type = '%B %d, %Y';
+					break;
+
+				default:
+					// TODO: 未指定日期格式時，會自動判別，並且輸出格式化過的完整日期。
+					return _date;
+				}
+				return date.format({
+					format : type,
+					zone : 0,
+					locale : 'en'
 				});
-
-			case 'ymd':
-				type = '%Y %B %d';
-				break;
-
-			case 'dmy':
-				type = '%d %B %Y';
-				break;
-
-			case 'mdy':
-				type = '%B %d, %Y';
-				break;
-
-			default:
-				// TODO: 未指定日期格式時，會自動判別，並且輸出格式化過的完整日期。
-				return get_parameter_String(1);
-			}
-			return date.format({
-				format : type,
-				zone : 0,
-				locale : 'en'
 			});
 
 		case '#time':
 			// https://www.mediawiki.org/wiki/Help:Extension:ParserFunctions##time
 			// {{#time: format string | date/time object | language code | local
 			// }}
-			var argument_2 = get_parameter_String(2);
-			var date;
-			// The date/time object can be in any format accepted by PHP's
-			// strtotime() https://www.php.net/function.strtotime
-			if (!argument_2 || argument_2 === 'now' || argument_2 === 'today') {
-				date = new Date;
-			} else {
-				date = new Date(argument_2 + ' UTC');
-				if (!date) {
-					return new wiki_API.wiki_error('Error: Invalid time.');
+			return general_handle_eval(function(argument_1, argument_2) {
+				var date;
+				// The date/time object can be in any format accepted by PHP's
+				// strtotime() https://www.php.net/function.strtotime
+				if (!argument_2 || argument_2 === 'now'
+						|| argument_2 === 'today') {
+					date = new Date;
+				} else {
+					date = new Date(argument_2 + ' UTC');
+					if (!date) {
+						return new wiki_API.wiki_error('Error: Invalid time.');
+					}
+					date = new Date(date);
 				}
-				date = new Date(date);
-			}
-			// console.trace([ argument_2, new Date(date) ]);
-			date = wiki_date_to_String(date, get_parameter_String(1), options);
-			if (date instanceof wiki_API.wiki_error)
-				return NYI();
-			return date;
+				// console.trace([ argument_2, new Date(date) ]);
+				date = wiki_date_to_String(date, argument_1, options);
+				if (date instanceof wiki_API.wiki_error)
+					return NYI();
+				return date;
+			});
 
 			// ----------------------------------------------------------------
 
 		case '#if':
-			var eval_if = function(is_true) {
+			var handle_eval = function(is_true) {
 				token = token.parameters[is_true ? 2 : 3] || '';
 				token = wiki_API.trim_token(token);
 				// console.trace(token);
@@ -2359,12 +2409,12 @@ function module_code(library_namespace) {
 			};
 			var argument_1 = check_non_empty_parameter(1);
 			if (library_namespace.is_thenable(argument_1)) {
-				if (!allow_promise) {
+				if (false && !allow_promise) {
 					return NYI();
 				}
-				return Promise.resolve(argument_1).then(eval_if);
+				return Promise.resolve(argument_1).then(handle_eval);
 			}
-			return eval_if(argument_1);
+			return handle_eval(argument_1);
 
 		case '#ifeq':
 			var argument_1 = get_parameter_String(1, true);
