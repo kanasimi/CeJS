@@ -2019,8 +2019,9 @@ function module_code(library_namespace) {
 			return revision;
 		}
 
-		function get_page_title(remove_namespace) {
-			var title = get_parameter_String(1);
+		function get_page_title(remove_namespace, title) {
+			if (title === undefined)
+				title = get_parameter_String(1);
 			if (!title && options) {
 				// [[mw:Help:Magic words#Page names]]
 				title = options[KEY_on_page_title_option]
@@ -2563,13 +2564,25 @@ function module_code(library_namespace) {
 			}
 			// https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/DisplayNames#examples
 			// Language Display Names
-			return general_handle_eval(function(locales, _options) {
-				var languageNames = new Intl.DisplayNames(
-				//
-				[ _options || locales ], {
-					type : 'language'
-				});
-				return languageNames.of(locales);
+			return general_handle_eval(function(locales, code) {
+				locales = locales || session && session.language
+						|| wiki_API.language;
+				try {
+					var languageNames = new Intl.DisplayNames(
+					//
+					[ code || locales ], {
+						type : 'language'
+					});
+					return languageNames.of(locales);
+				} catch (e) {
+					library_namespace.error('evaluate_parser_function_token: '
+							+ 'Intl.DisplayNames() error: ' + e);
+					console.trace([ locales, code, languageNames,
+							token.toString() ]);
+					return library_namespace.gettext
+							&& library_namespace.gettext.get_alias(locales)
+							|| NYI('Intl.DisplayNames() error: ' + e);
+				}
 			});
 
 			// ----------------------------------------------------------------
@@ -2703,18 +2716,19 @@ function module_code(library_namespace) {
 			});
 
 		case '#rel2abs':
-			var path = get_parameter_String(1);
-			var base_path = get_parameter_String(2) || get_page_title();
-			base_path += '/' + path;
-			path = library_namespace.simplify_path(base_path);
-			if (/^[.\/]/.test(path)) {
-				return new wiki_API.wiki_error(
-						[
-								// gettext_config:{"id":"error-invalid-depth-in-path-$1-(tried-to-access-a-node-above-the-root-node)"}
-								'Error: Invalid depth in path: "%1" (tried to access a node above the root node).',
-								JSON.stringify(base_path) ]);
-			}
-			return path.replace(/\/$/, '');
+			return general_handle_eval(function(path, base_path) {
+				base_path = (base_path || get_page_title(false, null)) + '/'
+						+ path;
+				path = library_namespace.simplify_path(base_path);
+				if (/^[.\/]/.test(path)) {
+					return new wiki_API.wiki_error(
+							[
+									// gettext_config:{"id":"error-invalid-depth-in-path-$1-(tried-to-access-a-node-above-the-root-node)"}
+									'Error: Invalid depth in path: "%1" (tried to access a node above the root node).',
+									JSON.stringify(base_path) ]);
+				}
+				return path.replace(/\/$/, '');
+			});
 
 			// ----------------------------------------------------------------
 
