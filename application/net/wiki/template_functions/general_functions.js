@@ -502,7 +502,7 @@ function module_code(library_namespace) {
 	// --------------------------------------------------------------------------------------------
 
 	// [[w:en:Module:Delink]]
-	function expand_module_Delink(options) {
+	function expand_module_Delink(options, template_depth_now) {
 		if (this.function_name !== 'delink') {
 			return function_does_not_exist_error(token);
 		}
@@ -761,7 +761,9 @@ function module_code(library_namespace) {
 		}
 
 		var buffer = [];
-		pattern = String(pattern).replace(/\[[^\]]*\]/g, function(all) {
+		var _pattern = String(pattern)
+		//
+		.replace_till_stable(/(?:^|[^%])\[[^\]]*\]/g, function(all) {
 			var token = '\x01s__' + buffer.length + '\x01e__';
 			all = all
 			//
@@ -775,7 +777,7 @@ function module_code(library_namespace) {
 			//
 			.replace(/%z/g, '\\0').replace(/%Z/g, NYI)
 			//
-			.replace(/%([dDsSwW.\-*])/g, '\\$1');
+			.replace(/%([dDsSwW.\-*\[\]])/g, '\\$1');
 
 			buffer.push(all);
 			return token;
@@ -793,7 +795,7 @@ function module_code(library_namespace) {
 		//
 		.replace(/%z/g, '\\0').replace(/%Z/g, '[^\\0]')
 		//
-		.replace(/%([dDsSwW.\-*])/g, '\\$1')
+		.replace(/%([dDsSwW.\-*\[\]])/g, '\\$1')
 		//
 		.replace(/%b/g, NYI)
 		//
@@ -805,9 +807,15 @@ function module_code(library_namespace) {
 			return buffer[index];
 		});
 
-		if (flags)
-			pattern = new RegExp(pattern, flags/* 'g' */);
-		return pattern;
+		if (flags) {
+			try {
+				_pattern = new RegExp(_pattern, flags/* 'g' */);
+			} catch (e) {
+				console.trace([ pattern, _pattern ]);
+				throw e;
+			}
+		}
+		return _pattern;
 	}
 
 	// --------------------------------------------------------------------------------------------

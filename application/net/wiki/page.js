@@ -376,7 +376,7 @@ function module_code(library_namespace) {
 					;
 
 				if (!prop || page_data
-				//
+				// @see get_page_content.page_exists()
 				&& (('missing' in page_data) || ('invalid' in page_data))) {
 					// 此頁面不存在/已刪除。
 					callback(page_data);
@@ -875,7 +875,7 @@ function module_code(library_namespace) {
 					}
 
 					if (options.abnormal_page_cache
-					//
+					// @see get_page_content.page_exists()
 					&& ('invalid' in page_data || 'missing' in page_data)) {
 						options.abnormal_page_cache
 						/** {Object}異常頁面快取[page_title]=page_data */

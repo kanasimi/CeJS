@@ -289,17 +289,6 @@ function module_code(library_namespace) {
 		parsed = convert_parameter(parsed, options.template_token_called
 				&& options.template_token_called.parameters, options);
 
-		Error.stackTraceLimit = Infinity;
-		var stack = new Error(new Date().toISOString()).stack;
-		Error.stackTraceLimit = 10;
-		if (false && (/if a parameter is out of calculable bounds[\s\S]+?2: if index code is unrecognized, return error/
-				.test(parsed) || String(parsed)
-				.includes(
-						'<span class="error">Error when using &#123;&#123;[[Template:Inflation|Inflation]]&#125;&#125;:'))) {
-			stack = new Error(new Date().toISOString()).stack;
-			console.trace('' + parsed);
-		}
-
 		// console.trace([ parsed.toString(), template_depth_now ]);
 		var promise = for_each_subelement.call(parsed, 'magic_word_function',
 		//
@@ -355,10 +344,6 @@ function module_code(library_namespace) {
 		// Error.stackTraceLimit = Infinity;
 		// console.trace([ parsed.toString(), parsed, promise ]);
 		// Error.stackTraceLimit = 10;
-		if (false && stack) {
-			console.log(stack);
-			console.trace('' + parsed);
-		}
 		return library_namespace.is_thenable(promise)
 		//
 		? promise.then(return_parsed) : return_parsed();
@@ -672,7 +657,7 @@ function module_code(library_namespace) {
 		options = library_namespace.setup_options(options);
 
 		template_depth_now = get_template_depth_now_of_token(token,
-				template_depth_now) || 0;
+				template_depth_now, options);
 
 		while (token && token.type === 'transclusion') {
 			if (typeof token.expand !== 'function') {
@@ -782,9 +767,7 @@ function module_code(library_namespace) {
 	}
 
 	// @inner
-	function get_template_depth_now_of_token(token, template_depth_now
-	// , max_template_depth
-	) {
+	function get_template_depth_now_of_token(token, template_depth_now, options) {
 		if (false) {
 			// method 1
 			token = wiki_API.parse.token_is_children_of(token,
@@ -796,7 +779,8 @@ function module_code(library_namespace) {
 
 		// --------------------------------------
 
-		if (false && template_depth_now >= max_template_depth) {
+		if (false && template_depth_now >= options
+				&& options.max_template_depth) {
 			return true;
 		}
 
@@ -810,8 +794,8 @@ function module_code(library_namespace) {
 			token = token.parent;
 		}
 
-		if (template_depth_now >= 0)
-			return template_depth_now;
+		return template_depth_now > 0 ? template_depth_now : options
+				&& options.template_depth_now || 0;
 	}
 
 	function get_user_and_date(token, options) {
@@ -953,7 +937,7 @@ function module_code(library_namespace) {
 			if (!eligible) {
 				if (Array.isArray(token)) {
 					token.template_depth_now = get_template_depth_now_of_token(
-							token, template_depth_now);
+							token, template_depth_now, options);
 				}
 				return token;
 			}
@@ -1067,7 +1051,7 @@ function module_code(library_namespace) {
 			if (!token.need_subst
 					// ↑ subst 無視 max_template_depth，都會展開。
 					&& get_template_depth_now_of_token(token,
-							template_depth_now) >= max_template_depth
+							template_depth_now, options) >= max_template_depth
 					&& (!options.ignore_template_depth_limit || options
 							.ignore_template_depth_limit(token))) {
 				library_namespace.debug('已達最大層數 ' + max_template_depth
@@ -1081,7 +1065,7 @@ function module_code(library_namespace) {
 				function check_template_data(page_data, error) {
 					if (error) {
 						// e.g. 頁面不存在，不做更改。
-						library_namespace.error('expand_transclusion: '
+						library_namespace.error('fetch_and_resolve_template: '
 								+ wiki_API.title_link_of(page_title) + ': '
 								+ error);
 						reject(error);
@@ -1124,7 +1108,7 @@ function module_code(library_namespace) {
 						//
 						+ ' has element that should not be substituted.'
 						//
-						+ ' Skip it.', 3, 'expand_transclusion');
+						+ ' Skip it.', 3, 'fetch_and_resolve_template');
 
 						parsed = token;
 						parsed.skip_inner_traversal = true;
@@ -1228,7 +1212,8 @@ function module_code(library_namespace) {
 								'fetch_and_resolve_template: '
 										+ wiki_API.title_link_of(page_title)
 										+ ': ' + e);
-								console.trace(token.toString());
+								// console.trace(token.toString());
+								// throw e;
 							}
 						});
 					}, page_options);
@@ -1778,7 +1763,7 @@ function module_code(library_namespace) {
 				&& options.allow_promise;
 
 		template_depth_now = get_template_depth_now_of_token(token,
-				template_depth_now) || 0;
+				template_depth_now, options);
 
 		/**
 		 * 回傳尚未實作 (Not Yet Implemented) 訊息時使用。
@@ -1944,7 +1929,7 @@ function module_code(library_namespace) {
 		}
 
 		// 只檢查 token.parameters[1] 有非空即可，不必解開所有內容。
-		function check_non_empty_parameter(NO, allow_thenable, as_key) {
+		function is_non_empty_parameter(NO, allow_thenable, as_key) {
 			var has_content, need_full_test;
 			function test_content(token) {
 				if (!token) {
@@ -1994,16 +1979,22 @@ function module_code(library_namespace) {
 
 		function general_handle_eval(handle_eval, _options) {
 			var arg_list = [], has_thenable;
-			var arg_count = handle_eval.length || 1;
+			var index = _options && _options.start_index || 1;
+			var index_end = index + (/* arg_count */handle_eval.length || 0);
 
-			for (var index = 1; index <= arg_count; index++) {
-				var value = get_parameter_String(index);
+			for (; index <= index_end; index++) {
+				var value = _options && _options.test_non_empty ? is_non_empty_parameter(index)
+						: get_parameter_String(index, true, _options
+								&& _options.as_key);
 				arg_list.push(value);
 				has_thenable = has_thenable
 						|| library_namespace.is_thenable(value);
 			}
 
 			if (has_thenable) {
+				if (false && !allow_promise) {
+					return NYI();
+				}
 				return Promise.all(arg_list).then(function(result) {
 					return handle_eval.apply(null, result);
 				});
@@ -2172,6 +2163,12 @@ function module_code(library_namespace) {
 
 			// ----------------------------------------------------------------
 
+		case 'SHORTDESC':
+			// {{SHORTDESC:description}}
+			return '';
+
+			// ----------------------------------------------------------------
+
 		case '#len':
 			// {{#len:string}}
 
@@ -2184,9 +2181,10 @@ function module_code(library_namespace) {
 
 		case '#sub':
 			// {{#sub:string|start|length}}
-			return get_parameter_String(3) ? get_parameter_String(1).substring(
-					get_parameter_String(2), get_parameter_String(3))
-					: get_parameter_String(1).slice(get_parameter_String(2));
+			return general_handle_eval(function(string, start, length) {
+				return length ? string.substring(start, length) : string
+						.slice(start);
+			});
 
 		case 'LC':
 			return general_handle_eval(function(string) {
@@ -2231,9 +2229,7 @@ function module_code(library_namespace) {
 
 		case 'FORMATNUM':
 			// [[mw:Help:Magic_words#Formatting]]
-			var number = get_parameter_String(1);
-			var type = get_parameter_String(2);
-			var handle_eval = function(number, type) {
+			return general_handle_eval(function(number, type) {
 				if (type === 'LOSSLESS') {
 					return number;
 				}
@@ -2275,21 +2271,7 @@ function module_code(library_namespace) {
 				}
 				return matched[1].join('')
 						+ (matched[2] ? decimal_separator + matched[2] : '');
-			};
-
-			if (library_namespace.is_thenable(number)
-					|| library_namespace.is_thenable(type)) {
-				if (!allow_promise) {
-					return NYI();
-				}
-				return Promise.resolve(number).then(function(_number) {
-					number = _number;
-					return type;
-				}).then(function(_type) {
-					return handle_eval(number, _type);
-				});
-			}
-			return handle_eval(number, type);
+			});
 
 			// ----------------------------------------------------------------
 
@@ -2377,22 +2359,22 @@ function module_code(library_namespace) {
 			// https://www.mediawiki.org/wiki/Help:Extension:ParserFunctions##time
 			// {{#time: format string | date/time object | language code | local
 			// }}
-			return general_handle_eval(function(argument_1, argument_2) {
+			return general_handle_eval(function(format_string, date_object) {
 				var date;
 				// The date/time object can be in any format accepted by PHP's
 				// strtotime() https://www.php.net/function.strtotime
-				if (!argument_2 || argument_2 === 'now'
-						|| argument_2 === 'today') {
+				if (!date_object || date_object === 'now'
+						|| date_object === 'today') {
 					date = new Date;
 				} else {
-					date = new Date(argument_2 + ' UTC');
+					date = new Date(date_object + ' UTC');
 					if (!date) {
 						return new wiki_API.wiki_error('Error: Invalid time.');
 					}
 					date = new Date(date);
 				}
-				// console.trace([ argument_2, new Date(date) ]);
-				date = wiki_date_to_String(date, argument_1, options);
+				// console.trace([ date_object, new Date(date) ]);
+				date = wiki_date_to_String(date, format_string, options);
 				if (date instanceof wiki_API.wiki_error)
 					return NYI();
 				return date;
@@ -2401,73 +2383,51 @@ function module_code(library_namespace) {
 			// ----------------------------------------------------------------
 
 		case '#if':
-			var handle_eval = function(is_true) {
-				token = token.parameters[is_true ? 2 : 3] || '';
-				token = wiki_API.trim_token(token);
-				// console.trace(token);
-				return token;
-			};
-			var argument_1 = check_non_empty_parameter(1);
-			if (library_namespace.is_thenable(argument_1)) {
-				if (false && !allow_promise) {
-					return NYI();
-				}
-				return Promise.resolve(argument_1).then(handle_eval);
-			}
-			return handle_eval(argument_1);
+			return general_handle_eval(function(condition_is_non_empty) {
+				// console.trace(condition_is_non_empty);
+				return general_handle_eval(function(result) {
+					// console.trace(result);
+					result = wiki_API.trim_token(result);
+					// console.trace(result);
+					return result;
+				}, {
+					start_index : condition_is_non_empty ? 2 : 3
+				});
+			}, {
+				test_non_empty : true
+			});
 
 		case '#ifeq':
-			var argument_1 = get_parameter_String(1, true);
-			var argument_2 = get_parameter_String(2, true);
-			var eval_ifeq = function() {
-				token = token.parameters[argument_1 === argument_2
-						|| (!/^\d+$/.test(argument_1) || argument_1 < Number.MAX_SAFE_INTEGER)
-						&& +argument_1 === +argument_2 ? 3 : 4]
-						|| '';
-				token = wiki_API.trim_token(token);
-				return token;
-			};
-			if (library_namespace.is_thenable(argument_1)
-					|| library_namespace.is_thenable(argument_2)) {
-				// e.g., [[w:zh:Template:YGA]]
-				if (!allow_promise) {
-					return NYI();
-				}
-				return Promise.all([ argument_1, argument_2 ]).then(
-						function(result) {
-							argument_1 = result[0];
-							argument_2 = result[1];
-						}).then(eval_ifeq);
-			}
-			// console.trace(token);
-			return eval_ifeq();
+			return general_handle_eval(function(string_1, string_2) {
+				return general_handle_eval(function(result) {
+					// console.trace(result);
+					result = wiki_API.trim_token(result);
+					// console.trace(result);
+					return result;
+				}, {
+					start_index : string_1 === string_2
+					//
+					|| (!/^\d+$/.test(string_1)
+					//
+					|| string_1 < Number.MAX_SAFE_INTEGER)
+							&& +string_1 === +string_2 ? 3 : 4
+				});
+			});
 
 		case '#ifexist':
-			var page_title = get_parameter_String(1, true);
-
-			var return_parameter = function return_parameter(NO) {
-				var parameter_value = get_parameter_String(NO, true);
-				// e.g., `a|b {{#ifexist: a{{!}}b | exists | doesn't exist }}`
-				if (!library_namespace.is_thenable(parameter_value)) {
-					return parameter_value;
+			return general_handle_eval(function(page_title) {
+				page_title = session.normalize_title(page_title);
+				if (is_invalid_page_title(page_title)) {
+					return get_parameter_String(3, true);
 				}
-				if (!allow_promise) {
-					return NYI();
+
+				if (session && session.last_page
+				// use cache
+				&& session.last_page.title === page_title) {
+					return get_parameter_String(wiki_API.content_of
+							.page_exists(session.last_page) ? 2 : 3, true);
 				}
-				return Promise.resolve(parameter_value);
-			};
 
-			var ifexist_return_by_page_data = function ifexist_return_by_page_data(
-					page_data) {
-				return return_parameter(!page_data
-				//
-				|| ('missing' in page_data)
-				//
-				|| ('invalid' in page_data) ? 3 : 2);
-			};
-
-			var check_page_existence_via_net = function check_page_existence_via_net(
-					page_title) {
 				return new Promise(function(resolve, reject) {
 					// console.trace([ page_title, token.toString() ]);
 
@@ -2475,11 +2435,12 @@ function module_code(library_namespace) {
 					// #ifexist 標題自動簡繁重定向
 					// https://gerrit.wikimedia.org/g/mediawiki/extensions/ParserFunctions/+/b5fbdc5/includes/ParserFunctions.php#350
 					// function ifexistInternal()
-					session.page(page_title, function(page_data, error) {
+					(session || wiki_API).page(page_title, function(page_data,
+							error) {
 						if (error) {
 							// console.trace(error);
 							reject(error);
-							return return_parameter(3);
+							return get_parameter_String(3, true);
 						}
 
 						// console.trace(page_data);
@@ -2487,148 +2448,112 @@ function module_code(library_namespace) {
 							console.error(token.toString());
 						}
 
-						resolve(ifexist_return_by_page_data(page_data));
+						resolve(get_parameter_String(wiki_API.content_of
+								.page_exists(page_data) ? 2 : 3, true));
 					}, /* ifexist_page_options */{
 						prop : ''
 					});
 				});
-			};
-
-			if (library_namespace.is_thenable(page_title)) {
-				if (!allow_promise) {
-					return NYI();
-				}
-				return Promise.resolve(page_title).then(function(page_title) {
-					if (is_invalid_page_title(page_title))
-						return get_parameter_String(3, true);
-					return check_page_existence_via_net(page_title);
-				});
-			}
-
-			if (is_invalid_page_title(page_title)) {
-				return return_parameter(3);
-			}
-
-			if (session && session.last_page
-			//
-			&& session.last_page.title === session.normalize_title(page_title)) {
-				return ifexist_return_by_page_data(session.last_page);
-			}
-
-			if (!allow_promise) {
-				return NYI();
-			}
-
-			return check_page_existence_via_net(page_title);
+			});
 
 			// ----------------------------------------------------------------
 
 		case '#expr':
-			var expression = get_parameter_String(1, true);
-			if (library_namespace.is_thenable(expression)) {
-				expression = expression.then(eval_expr);
-				if (false) {
-					expression = NYI();
-					// assert: expression === token
-					expression.skip_inner = true;
-				}
-				return expression;
-			}
-			return eval_expr(expression);
+			return general_handle_eval(eval_expr);
 
 		case '#ifexpr':
-			var expression = get_parameter_String(1, true);
-			if (library_namespace.is_thenable(expression)) {
-				return NYI();
-			}
-			expression = eval_expr(expression);
-			if (expression instanceof wiki_API.wiki_error)
-				return expression.toString();
-			token = get_parameter_String(expression && expression !== '0' ? 2
-					: 3)
-					|| '';
-			token = wiki_API.trim_token(token);
-			// console.trace(token);
-			break;
+			return general_handle_eval(function(expression) {
+				expression = eval_expr(expression);
+				if (expression instanceof wiki_API.wiki_error)
+					return expression.toString();
+
+				return general_handle_eval(function(result) {
+					return wiki_API.trim_token(result);
+				}, {
+					start_index : expression && expression !== '0' ? 2 : 3
+				});
+			});
 
 		case '#iferror':
 			// https://www.mediawiki.org/wiki/Help:Extension:ParserFunctions##iferror
-			var message = get_parameter_String(1);
-			token = wiki_API.wiki_error.has_error(message, options) ? get_parameter_String(2)
-					|| ''
-					: get_parameter_String(3) || message.toString() || '';
-			token = wiki_API.trim_token(token);
-			// console.trace(token);
-			break;
+			return general_handle_eval(function(message) {
+				var has_error = wiki_API.wiki_error.has_error(message, options);
+				return general_handle_eval(function(result) {
+					return wiki_API.trim_token(result || !has_error
+							&& message.toString() || '');
+				}, {
+					start_index : has_error ? 2 : 3
+				});
+			});
 
-		// ----------------------------------------------------------------
+			// ----------------------------------------------------------------
 
 		case '#switch':
 			// https://en.wikipedia.org/wiki/Help:Switch_parser_function
-			var key = get_parameter_String(1, true, true);
-			if (library_namespace.is_thenable(key)) {
-				return NYI();
-			}
-			var default_value = '', default_value_candidate, promise = [];
-			for (var index = 2, found; index < token.length; index++) {
-				// var parameter = get_parameter_String(index);
-				var parameter = token[index];
-				if ('value' in parameter) {
-					default_value_candidate = null;
-					// assert: 'key=value'
-					if (typeof parameter.key !== 'number') {
-						parameter.key = value_to_String(parameter.key, true,
-								true);
-					}
-					var value = value_to_String(parameter.value, true);
-					if (library_namespace.is_thenable(value)
-					// e.g., {{{{{|safesubst:}}}#switch: {{{1}}}|...}}
-					// @ [[Template:台北捷運色彩]]
-					&& options.mode === 'PST') {
-						value = parameter.value;
-					}
-					if (found || key === parameter.key) {
-						if (library_namespace.is_thenable(value)) {
-							return value.then(function(value) {
-								return wiki_API.trim_token(value);
-							});
+			return general_handle_eval(function(key) {
+				var default_value = '', default_value_candidate, promise = [];
+				for (var index = 2, found; index < token.length; index++) {
+					// var parameter = get_parameter_String(index);
+					var parameter = token[index];
+					if ('value' in parameter) {
+						default_value_candidate = null;
+						// assert: 'key=value'
+						if (typeof parameter.key !== 'number') {
+							parameter.key = value_to_String(parameter.key,
+									true, true);
 						}
-						return wiki_API.trim_token(value);
-					}
-					if (parameter.key === '#default') {
-						default_value = value;
-					}
-					// 盡可能拖延 .is_thenable() 的判斷，假如能找得到就不管是否有解析不了的 token。
-					if (library_namespace.is_thenable(parameter.key)) {
-						promise.push(parameter.key);
-					}
-				} else {
-					// assert: 'value'
-					default_value_candidate = index;
-					parameter = get_parameter_String(index, true);
-					if (key === parameter) {
-						found = true;
-					}
-					if (library_namespace.is_thenable(parameter)) {
-						promise.push(parameter);
+						var value = value_to_String(parameter.value, true);
+						if (library_namespace.is_thenable(value)
+						// e.g., {{{{{|safesubst:}}}#switch: {{{1}}}|...}}
+						// @ [[Template:台北捷運色彩]]
+						&& options.mode === 'PST') {
+							value = parameter.value;
+						}
+						if (found || key === parameter.key) {
+							if (library_namespace.is_thenable(value)) {
+								return value.then(function(value) {
+									return wiki_API.trim_token(value);
+								});
+							}
+							return wiki_API.trim_token(value);
+						}
+						if (parameter.key === '#default') {
+							default_value = value;
+						}
+						// 盡可能拖延 .is_thenable() 的判斷，假如能找得到就不管是否有解析不了的 token。
+						if (library_namespace.is_thenable(parameter.key)) {
+							promise.push(parameter.key);
+						}
+					} else {
+						// assert: 'value'
+						default_value_candidate = index;
+						parameter = get_parameter_String(index, true);
+						if (key === parameter) {
+							found = true;
+						}
+						if (library_namespace.is_thenable(parameter)) {
+							promise.push(parameter);
+						}
 					}
 				}
-			}
 
-			// 沒有相符的 key。在有 promise 的情況下，這邊解析出的結果可能有誤。
-			if (typeof default_value_candidate === 'number') {
-				default_value = get_parameter_String(default_value_candidate,
-						true);
-			}
-			if (library_namespace.is_thenable(default_value)
-			// || promise.length > 0
-			) {
-				return NYI();
-			}
-			default_value = wiki_API.trim_token(default_value);
-			// typeof default_value: string
-			default_value = wiki_API.parse(default_value, options);
-			return default_value;
+				// 沒有相符的 key。在有 promise 的情況下，這邊解析出的結果可能有誤。
+				if (typeof default_value_candidate === 'number') {
+					default_value = get_parameter_String(
+							default_value_candidate, true);
+				}
+				if (library_namespace.is_thenable(default_value)
+				// || promise.length > 0
+				) {
+					return default_value.then(function(value) {
+						return wiki_API.trim_token(value);
+					});
+				}
+				default_value = wiki_API.trim_token(default_value);
+				// typeof default_value: string
+				// default_value = wiki_API.parse(default_value, options);
+				return default_value;
+			});
 
 			// ----------------------------------------------------------------
 
@@ -2638,12 +2563,14 @@ function module_code(library_namespace) {
 			}
 			// https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Intl/DisplayNames#examples
 			// Language Display Names
-			var languageNames = new Intl.DisplayNames([ get_parameter_String(2)
-					|| get_parameter_String(1) ], {
-				type : 'language'
+			return general_handle_eval(function(locales, _options) {
+				var languageNames = new Intl.DisplayNames(
+				//
+				[ _options || locales ], {
+					type : 'language'
+				});
+				return languageNames.of(locales);
 			});
-
-			return languageNames.of(get_parameter_String(1));
 
 			// ----------------------------------------------------------------
 
@@ -2652,26 +2579,28 @@ function module_code(library_namespace) {
 
 		case 'URLENCODE':
 			// TODO: https://www.mediawiki.org/wiki/Manual:PAGENAMEE_encoding
-			return encodeURI(get_parameter_String(1));
+			return general_handle_eval(encodeURI);
 
 		case 'ANCHORENCODE':
-			return wiki_API.wikitext_to_plain_text(
-			// {{anchorencode:A[[B]]C/D}} === encodeURI('ABC/D')
-			// {{anchorencode:A[B]C/D}} === encodeURI('A[B]C/D')
-			get_parameter_String(1)).split('\n')
-			//
-			.map(function(piece, index, list) {
-				piece = piece
-				// Invalid chars
-				.replace(/[\[\]]/g, '')
-				// 多空格會被轉成單一 "_"。
-				.replace(/[\s_]+/g, '_');
-				if (false && index !== list.length - 1) {
-					// e.g., "A _\n _ \n _b"
-					piece = piece.replace(/_/g, '&#95;');
-				}
-				return piece;
-			}).join('_');
+			return general_handle_eval(function(string) {
+				return wiki_API.wikitext_to_plain_text(
+				// {{anchorencode:A[[B]]C/D}} === encodeURI('ABC/D')
+				// {{anchorencode:A[B]C/D}} === encodeURI('A[B]C/D')
+				string).split('\n')
+				//
+				.map(function(piece, index, list) {
+					piece = piece
+					// Invalid chars
+					.replace(/[\[\]]/g, '')
+					// 多空格會被轉成單一 "_"。
+					.replace(/[\s_]+/g, '_');
+					if (false && index !== list.length - 1) {
+						// e.g., "A _\n _ \n _b"
+						piece = piece.replace(/_/g, '&#95;');
+					}
+					return piece;
+				}).join('_');
+			});
 
 		case 'LOCALURL':
 			return fullurl(true);
@@ -2684,44 +2613,43 @@ function module_code(library_namespace) {
 			// case 'FILEPATH':
 
 		case '#isbn':
-			var key = get_parameter_String(1, true, true);
-			if (library_namespace.is_thenable(key)) {
-				return NYI();
-			}
-			key = key.toString().replace(/-/g, '');
-			// https://www.mediawiki.org/wiki/Help:Magic_words#isbn
-			var parsed = wiki_API.parse('[[Special:BookSources/' + key + ']]',
-					options);
-			return parsed;
+			return general_handle_eval(function(key) {
+				// console.trace(key);
+				key = key.toString().replace(/-/g, '');
+				// https://www.mediawiki.org/wiki/Help:Magic_words#isbn
+				return '[[Special:BookSources/' + key + ']]';
+				var parsed = wiki_API.parse('[[Special:BookSources/' + key
+						+ ']]', options);
+				return parsed;
+			}, {
+				as_key : true
+			});
 
 		case '#speciale':
 		case '#special':
 			// TODO: 尚未完善。
-			var page_title = get_parameter_String(1, true);
-			if (library_namespace.is_thenable(key)) {
-				return NYI();
-			}
-			var specialpagealiases = session
-					&& session.latest_site_configurations
-					&& session.latest_site_configurations.specialpagealiases;
-			if (Array.isArray(specialpagealiases)) {
-				specialpagealiases.some(function(data) {
-					var _page_title = page_title.toLowerCase();
-					if (data.realname.toLowerCase() === _page_title
-					//
-					|| data.aliases.some(function(title) {
-						return title.toLowerCase() === _page_title;
-					})) {
-						// page_title = data.realname;
-						page_title = data.aliases[0];
-						return true;
-					}
-				});
-			}
-			if (token.name === '#speciale')
-				page_title = PAGENAMEE_encoding(page_title);
-			var parsed = wiki_API.parse('Special:' + page_title, options);
-			return parsed;
+			return general_handle_eval(function(page_title) {
+				var specialpagealiases = session
+						&& session.latest_site_configurations
+						&& session.latest_site_configurations.specialpagealiases;
+				if (Array.isArray(specialpagealiases)) {
+					specialpagealiases.some(function(data) {
+						var _page_title = page_title.toLowerCase();
+						if (data.realname.toLowerCase() === _page_title
+						//
+						|| data.aliases.some(function(title) {
+							return title.toLowerCase() === _page_title;
+						})) {
+							// page_title = data.realname;
+							page_title = data.aliases[0];
+							return true;
+						}
+					});
+				}
+				if (token.name === '#speciale')
+					page_title = PAGENAMEE_encoding(page_title);
+				return 'Special:' + page_title;
+			});
 
 			// TODO:
 			// case '#interwikilink':
@@ -2764,13 +2692,15 @@ function module_code(library_namespace) {
 					options));
 
 		case '#titleparts':
-			var title = get_parameter_String(1).split('/');
-			var start = +get_parameter_String(3);
-			start = start ? start > 0 ? start - 1 : start : 0;
-			var end = +get_parameter_String(2);
-			end = end ? end > 0 ? start + end : end : 0;
-			return (end ? title.slice(start, end) : title.slice(start))
-					.join('/');
+			return general_handle_eval(function(title, end, start) {
+				title = title.split('/');
+				start = +start;
+				start = start ? start > 0 ? start - 1 : start : 0;
+				end = +end;
+				end = end ? end > 0 ? start + end : end : 0;
+				return (end ? title.slice(start, end) : title.slice(start))
+						.join('/');
+			});
 
 		case '#rel2abs':
 			var path = get_parameter_String(1);
@@ -2951,6 +2881,8 @@ function module_code(library_namespace) {
 			var parsed = wiki_API.parse(wikitext, options);
 			// TODO: SAFESUBST:在模板包含對其他模板或解析器函數的呼叫時，允許遞歸替換。
 			parsed.need_subst = true;
+			if (token.template_depth_now >= 1)
+				parsed.template_depth_now = token.template_depth_now;
 			if (token.template_token_called) {
 				// from expand_transclusion():
 				// expanded_token.template_token_called = token;
@@ -2997,7 +2929,13 @@ function module_code(library_namespace) {
 				// token = wiki_API.parse(token.toString(), options);
 				try {
 					// function expand_module_*
-					promise = token.expand(options, template_depth_now);
+					promise = token.expand(
+					//
+					options.template_depth_now >= template_depth_now
+					//
+					? options : Object.assign(Object.clone(options), {
+						template_depth_now : template_depth_now
+					}), template_depth_now);
 				} catch (e) {
 					if (e && /NYI/.test(e.message))
 						return NYI();

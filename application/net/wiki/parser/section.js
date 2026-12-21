@@ -447,12 +447,12 @@ function module_code(library_namespace) {
 	function wikitext_to_plain_text(wikitext, options) {
 		options = library_namespace.new_options(options);
 
-		wikitext = wiki_API.parse(String(wikitext), options);
-		// console.trace(wikitext);
-		wikitext = preprocess_section_link_tokens(wikitext, options);
+		var parsed = wiki_API.parse(String(wikitext), options);
+		// console.trace(parsed);
+		parsed = preprocess_section_link_tokens(parsed, options);
 
-		// console.trace(wikitext);
-		return wikitext.toString();
+		// console.trace(parsed);
+		return parsed.toString();
 	}
 
 	// --------------------------------

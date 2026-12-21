@@ -2728,9 +2728,8 @@ function module_code(library_namespace) {
 
 		// 檢測一般頁面。
 		if (wiki_API.is_page_data(page_data)) {
-			// ('missing' in page_data): 此頁面不存在/已刪除。
-			// e.g., { ns: 0, title: 'title', missing: '' }
 			// TODO: 提供此頁面的刪除和移動日誌以便參考。
+			// @see get_page_content.page_exists()
 			if (('missing' in page_data) || ('invalid' in page_data)) {
 				return options.allow_non_String ? undefined : '';
 			}
@@ -2793,6 +2792,7 @@ function module_code(library_namespace) {
 		//
 		&& !Number.isNaN(page_data.ns) && page_data.pageid >= 0
 		// 可能是 missing:""，此時仍算 page data。
+		// @see get_page_content.page_exists()
 		|| ('missing' in page_data || 'invalid' in page_data);
 	};
 
@@ -2819,9 +2819,17 @@ function module_code(library_namespace) {
 		&& page_data.revisions[revision_index >= 1 ? revision_index | 0 : 0];
 	};
 
+	// wiki_API.content_of.page_exists()
 	get_page_content.page_exists = function(page_data) {
 		return get_page_content.is_page_data(page_data)
-				&& !('missing' in page_data) && !('invalid' in page_data);
+		// ('missing' in page_data): 此頁面不存在/已刪除。
+		// e.g., { ns: 0, title: 'title', missing: '' }
+		&& !('missing' in page_data)
+		// {title:'%2C',invalidreason:
+		// 'The requested page title contains invalid characters:
+		// "%2C".'
+		// ,invalid:''}
+		&& !('invalid' in page_data);
 	};
 
 	// 曾經以 session.page() 請求過內容。
@@ -2829,12 +2837,8 @@ function module_code(library_namespace) {
 		if (!get_page_content.is_page_data(page_data))
 			return false;
 
-		if (('missing' in page_data)
-		// {title:'%2C',invalidreason:
-		// 'The requested page title contains invalid characters:
-		// "%2C".'
-		// ,invalid:''}
-		|| ('invalid' in page_data))
+		// @see get_page_content.page_exists()
+		if (('missing' in page_data) || ('invalid' in page_data))
 			return true;
 
 		var revision = get_page_content.revision(page_data, revision_index);

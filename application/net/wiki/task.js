@@ -684,6 +684,7 @@ function module_code(library_namespace) {
 			|| next[3] && next[3].allow_missing
 			// 確認真的是不存在的頁面。預防一次擷取的頁面內容太多，或者其他出錯情況，實際上沒能成功取得頁面內容，
 			// next[1].revisions:[]
+			// @see get_page_content.page_exists()
 			&& (('missing' in next[1]) || ('invalid' in next[1])))) {
 				library_namespace.debug('採用所輸入之 '
 						+ wiki_API.title_link_of(next[1])
@@ -1196,7 +1197,8 @@ function module_code(library_namespace) {
 					// 本名
 					var target_page_title = redirect_list[0].title;
 					var is_missing = !target_page_title
-							|| ('missing' in redirect_list[0])
+					// @see get_page_content.page_exists()
+					|| ('missing' in redirect_list[0])
 							|| ('invalid' in redirect_list[0]);
 					if (!is_missing) {
 						redirect_list.forEach(function(page_data) {
@@ -3863,6 +3865,7 @@ function module_code(library_namespace) {
 				// console.trace(work_options);
 				// 編輯頁面內容。
 				session.edit(function(page_data) {
+					// @see get_page_content.page_exists()
 					if (('missing' in page_data)
 					//
 					|| ('invalid' in page_data)) {
@@ -3876,6 +3879,7 @@ function module_code(library_namespace) {
 						// gettext_config:{"id":"edit-$1"}
 						+ gettext('Edit %1', page_index + '/' + pages.length)
 								+ ' ' ];
+						// @see get_page_content.page_exists()
 						if ('missing' in page_data) {
 							_messages.push('fg=yellow',
 							// gettext_config:{"id":"missing-page"}

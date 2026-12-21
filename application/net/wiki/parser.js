@@ -661,7 +661,14 @@ function module_code(library_namespace) {
 					// get result. 須注意: 此 token 可能為 Array, string, undefined！
 					// for_each_subelement(token, token_index, parent_of_token,
 					// depth)
-					var result = processor(token, index, parent_token, depth);
+					var result;
+					try {
+						result = processor(token, index, parent_token, depth);
+					} catch (e) {
+						library_namespace.error('for_each_subelement: ' + e);
+						console.trace(String(token));
+						throw e;
+					}
 					if (use_parent_token_length
 							&& length !== parent_token.length) {
 						library_namespace.debug('parent_token 長度改變: ' + length
