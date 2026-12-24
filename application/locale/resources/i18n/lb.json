@@ -189,6 +189,7 @@
 	"work_status-not-found": "Net fonnt",
 	"work_data.chapter_no": "Nummer vum Kapitel",
 	"the-work-does-not-exist-or-has-been-deleted": "D'Wierk gëtt et net oder gouf geläscht.",
+	"download-only-chapter-number-$1": "Nëmmen d'Kapitel Nummer %1 eroflueden",
 	"unknown": "Onbekannt",
 	"too-short": "ze kuerz",
 	"toc.date": "Datum",
