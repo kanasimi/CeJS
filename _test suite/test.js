@@ -6300,6 +6300,25 @@ function test_wiki() {
 				//assert(results[i++].toString().includes('String index out of range'), 'CeL.wiki.expand_transclusion( {{str index ||0 }} )');
 			});
 
+			promise = promise.then(function () {
+				return Promise.all([
+					'{{time ago|10 december 1987|min_magnitude=days}}',
+					'{{years or months ago|10 December 1987|min_magnitude=days}}',
+					'{{Start date and age|10 December 1987}}'
+				].map(function (wikitext) {
+					return CeL.wiki.expand_transclusion(wikitext, options);
+				}));
+			}).then(function (results) {
+				//console.trace(results);
+				var index = 0;
+				// TODO: parse '{{#invoke:Time ago|main}}', '39 years ago'
+				assert(['{{time ago|10 december 1987|min_magnitude=days}}', results[index++].toString()], test_name + ': CeL.wiki.expand_transclusion( {{time ago}} )');
+				assert(CeL.wiki.wiki_error.has_error(results[index++].toString()), test_name + ': CeL.wiki.expand_transclusion( {{years or months ago}} )');
+				// https://en.wikipedia.org/wiki/Special:ApiSandbox#action=expandtemplates&format=json&text=%7B%7BStart%20date%20and%20age%7C10%20December%201987%7D%7D&formatversion=2
+				// TODO: parse '{{#invoke:Time ago|main}}'
+				assert(['{{Start date and age|10 December 1987}}', results[index++].toString()], test_name + ': CeL.wiki.expand_transclusion( {{Start date and age}} )');
+			});
+
 			return promise.then(function (parsed) {
 				_finish_test(test_name);
 			});

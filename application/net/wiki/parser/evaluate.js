@@ -45,6 +45,24 @@ function module_code(library_namespace) {
 
 	// --------------------------------------------------------------------------------------------
 
+	function show_stack_length(token) {
+		Error.stackTraceLimit = Infinity;
+		var stack = '' + (new Error).stack;
+		Error.stackTraceLimit = 2;
+		console.trace(token.toString(), stack.length);
+		if (stack.length > 10000
+				&& !globalThis.meet_condition_to_stop_recursion
+				&& token.toString()
+						.includes('{{#time:n|1-{{trim|{{{2}}}}}-1}}')
+				&& token.toString() === '1-{{trim|{{{2}}}}}-1') {
+			globalThis.meet_condition_to_stop_recursion = true;
+			console.log([ '' + token ]);
+			// console.trace(['' + token, arguments ]);
+			// console.trace(['' + token, '' + parent_token ]);
+			// throw new Error('RangeError: Maximum call stack size exceeded?');
+		}
+		Error.stackTraceLimit = 10;
+	}
 	function is_invalid_page_title(page_title_string) {
 		if (!page_title_string && page_title_string !== 0)
 			return true;
@@ -55,11 +73,35 @@ function module_code(library_namespace) {
 						.test(page_title_string);
 	}
 
-	// 演算/轉換 wikitext 中的所有 {{{parameter}}}。
-	// 警告: convert_parameter() 不會改變 token.parameters，因此可能需要 re-parse。
+	function get_parameters_of_token(token) {
+		var parameters_hash = Object.create(null);
+		for_each_subelement.call(token, 'parameter', function(parameter_token) {
+			parameters_hash[parameter_token[0]] = true;
+		});
+		return parameters_hash;
+	}
+
+	/**
+	 * 演算/轉換 wikitext 中的所有 {{{parameter}}}。
+	 * 
+	 * 警告: convert_parameter() 不會改變 token.parameters，因此可能需要 re-parse。
+	 * 
+	 * @param {String}wikitext
+	 *            模板 wikitext。
+	 * @param {Object}parameters
+	 *            呼叫模板的參數。
+	 * @param {Object}[options]
+	 *            附加參數/設定選擇性/特殊功能與選項。
+	 * @returns 轉換過參數的 wikitext。
+	 */
 	function convert_parameter(wikitext, parameters, options) {
 		if (!parameters)
 			parameters = Object.create(null);
+		var template_caller;
+		if (parameters.type === 'transclusion') {
+			template_caller = parameters;
+			parameters = template_caller.parameters;
+		}
 
 		var session = wiki_API.session_of_options(options);
 
@@ -69,8 +111,17 @@ function module_code(library_namespace) {
 		}
 		// console.trace([ wikitext, options ]);
 		// console.trace(parsed);
+		if (template_caller
+				&& template_caller === options.latest_template_token_expanded) {
+			// 已轉換過參數，避免後續解析重新 call convert_parameter()。
+			// options.template_token_called 還有用處，因此不 delete，這時可設定
+			// options.latest_template_token_expanded。
+			return parsed;
+		}
 
-		var have_template_parameters, has_complex_parameter_name, need_convert_parameter_again, need_re_parse;
+		var have_template_parameters;
+		/** {Boolean}有複雜的參數名稱。 */
+		var has_complex_parameter_name, need_convert_parameter_again, need_re_parse;
 		for_each_subelement.call(parsed, 'parameter', function(token, index,
 				parent) {
 			if ('from_parameter_NO' in token) {
@@ -112,9 +163,13 @@ function module_code(library_namespace) {
 						return;
 				}
 
-				parsed_parameter = wiki_API.parse(
 				// .toString(): 避免污染原 parameter。
-				parameters[value].toString(), options);
+				parsed_parameter = parameters[value].toString();
+				if (template_caller && template_caller.template_caller) {
+					parsed_parameter = convert_parameter(parsed_parameter,
+							template_caller.template_caller, options);
+				}
+				parsed_parameter = wiki_API.parse(parsed_parameter, options);
 				if (Array.isArray(parsed_parameter)) {
 					// 預防循環參照。
 					parsed_parameter.parameter_NO = value;
@@ -229,6 +284,7 @@ function module_code(library_namespace) {
 			return;
 		}
 
+		// show_stack_length(token);
 		token = evaluate_parser_function_token.call(token, options,
 				template_depth_now);
 
@@ -286,8 +342,13 @@ function module_code(library_namespace) {
 		// console.trace([ parsed.toString(), parsed ]);
 		// Error.stackTraceLimit = 10;
 		parsed = set_shell(parsed);
-		parsed = convert_parameter(parsed, options.template_token_called
-				&& options.template_token_called.parameters, options);
+
+		parsed = convert_parameter(parsed, options.template_token_called,
+				options);
+		// 已轉換過參數，避免後續解析重新 call convert_parameter()。
+		options = library_namespace.new_options(options);
+		// 還有用處，因此不 delete options.template_token_called;
+		options.latest_template_token_expanded = options.template_token_called;
 
 		// console.trace([ parsed.toString(), template_depth_now ]);
 		var promise = for_each_subelement.call(parsed, 'magic_word_function',
@@ -301,12 +362,21 @@ function module_code(library_namespace) {
 
 			function get_braces_diff(token) {
 				token = String(token);
-				token = token.replace(/{{{[^{}]+}}}/g, '').replace(
-						/{{[^{}]+}}/g, '');
+				token = token.replace_till_stable(/{{{[^{}]+}}}/g, '')
+						.replace_till_stable(/{{[^{}]+}}/g, '');
 				if (token.length > 500)
 					return;
 				return token.replace(/}}/g, '').length
 						- token.replace(/{{/g, '').length;
+			}
+
+			function show_string(string) {
+				string = String(token);
+				var length = string.length;
+				if (length < 400)
+					return string;
+				return string.slice(0, 400) + '...(more ' + (length - 400)
+						+ ')';
 			}
 
 			var _token_braces_diff = get_braces_diff(_token);
@@ -316,8 +386,8 @@ function module_code(library_namespace) {
 			!== (token_braces_diff = get_braces_diff(token))) {
 				library_namespace.error('evaluate_parsed: '
 						+ 'Perhaps bad converting: ' + token_braces_diff + '→'
-						+ _token_braces_diff + ' \n' + token.toString()
-						+ '\n→\n' + _token.toString());
+						+ _token_braces_diff + ' \n' + show_string(token)
+						+ '\n→\n' + show_string(_token));
 			}
 			return _token;
 		}, {
@@ -330,10 +400,7 @@ function module_code(library_namespace) {
 					options = library_namespace.new_options(options);
 					options.force_convert_parameter = true;
 					parsed = convert_parameter(parsed,
-					//
-					options.template_token_called
-							&& options.template_token_called.parameters,
-							options);
+							options.template_token_called, options);
 				}
 
 				parsed.template_depth_now = template_depth_now;
@@ -424,6 +491,7 @@ function module_code(library_namespace) {
 	 *            模板 wikitext。
 	 * @param {Array}template_token_called
 	 *            正呼叫此模板的 template token。 The template token being called.
+	 *            called via template. template caller.
 	 * @param {Object}[options]
 	 *            附加參數/設定選擇性/特殊功能與選項。
 	 * @param {Number}[template_depth_now]
@@ -464,7 +532,7 @@ function module_code(library_namespace) {
 		} else {
 			// 當 parser 有問題時，可能造成 inplace_reparse_element: token.type:
 			// transclusion⭢plain
-			parsed = convert_parameter(wikitext, parameters, options);
+			parsed = convert_parameter(wikitext, template_token_called, options);
 		}
 		var need_convert_parameter_again = parsed.need_convert_parameter_again;
 		// console.trace(page_data);
@@ -633,6 +701,7 @@ function module_code(library_namespace) {
 				options = library_namespace.new_options(options);
 				options.need_convert_parameter_again = true;
 			}
+			// parsed.template_caller = template_token_called;
 			var promise = evaluate_parsed(parsed, options, template_depth_now);
 			// console.trace([ promise ]);
 			if (!promise)
@@ -640,6 +709,7 @@ function module_code(library_namespace) {
 			if (Array.isArray(promise)) {
 				// Set in evaluate_parsed()
 				// promise.template_depth_now = template_depth_now;
+				parsed.template_caller = template_token_called;
 			}
 			return promise;
 		}
@@ -750,8 +820,7 @@ function module_code(library_namespace) {
 				promise = promise.toString();
 				if (promise.includes('{{{')) {
 					// 容許 token.expand() 回傳 templates。
-					promise = convert_parameter(promise, token.parameters,
-							options);
+					promise = convert_parameter(promise, token, options);
 					// 警告: convert_parameter() 不會改變 token.parameters，因此可能需要
 					// re-parse。
 					promise = promise.toString();
@@ -885,7 +954,7 @@ function module_code(library_namespace) {
 			};
 			options[KEY_on_page_title_option] = parsed;
 		} else {
-			// .new_options(): 會設定 options.something_not_evaluated，避免污染。
+			// .new_options(): 會設定 options.elements_not_evaluated，避免污染。
 			options = Object.assign({
 				allow_promise : true,
 				set_not_evaluated : true
@@ -904,10 +973,8 @@ function module_code(library_namespace) {
 		}
 
 		// console.trace(parsed, options);
-		if (options.template_token_called) {
-			parsed = convert_parameter(parsed,
-					options.template_token_called.parameters, options);
-		}
+		parsed = convert_parameter(parsed, options.template_token_called,
+				options);
 
 		if (!template_depth_now)
 			template_depth_now = 0;
@@ -1037,7 +1104,7 @@ function module_code(library_namespace) {
 			var page_title = token.page_title && token.page_title.toString();
 			// @see PATTERN_page_name @ CeL.application.net.wiki.namespace
 			if (is_invalid_page_title(page_title)) {
-				library_namespace.warn('expand_transclusion: '
+				library_namespace.warn('fetch_and_resolve_template: '
 						+ 'Invalid page title ' + JSON.stringify(page_title)
 						+ ', cannot expand ' + token);
 				// Error.stackTraceLimit = Infinity;
@@ -1055,7 +1122,7 @@ function module_code(library_namespace) {
 					&& (!options.ignore_template_depth_limit || options
 							.ignore_template_depth_limit(token))) {
 				library_namespace.debug('已達最大層數 ' + max_template_depth
-						+ '，不再展開: ' + token, 2, 'expand_transclusion');
+						+ '，不再展開: ' + token, 2, 'fetch_and_resolve_template');
 				return token;
 			}
 
@@ -1064,8 +1131,9 @@ function module_code(library_namespace) {
 			return new Promise(function(resolve, reject) {
 				function check_template_data(page_data, error) {
 					if (error) {
+						library_namespace.error(
 						// e.g. 頁面不存在，不做更改。
-						library_namespace.error('fetch_and_resolve_template: '
+						'fetch_and_resolve_template.check_template_data: '
 								+ wiki_API.title_link_of(page_title) + ': '
 								+ error);
 						reject(error);
@@ -1078,29 +1146,69 @@ function module_code(library_namespace) {
 						console.trace(new Date().toISOString() + ' 解析並登記模板資料: '
 								+ wiki_API.title_link_of(page_title) + '。');
 					}
-					var parsed = simplify_transclusion(page_data, token, Object
-							.assign({
-								ignore_reparse_type_mismatch : true,
-							}, options),
-					// 當前迭代呼叫層數 = template_depth_now + 1: 已經 `session.page()`
-					// 展開過一次。
-					template_depth_now + 1);
+					var _options = Object.assign({
+						ignore_reparse_type_mismatch : true,
+						set_not_evaluated : true
+					}, options, {
+						elements_not_evaluated : []
+					});
+					var parsed = simplify_transclusion(page_data, token,
+							_options,
+							// 當前迭代呼叫層數 = template_depth_now + 1: 已經
+							// `session.page()`
+							// 展開過一次。
+							template_depth_now + 1);
 
-					var eligible = !options.filter_template_to_be_expanded
-							|| options.filter_template_to_be_expanded(parsed,
-									options);
-					// console.trace(parsed, eligible);
-					if (!library_namespace.is_thenable(eligible)) {
-						check_eligible(eligible, parsed);
+					if (!library_namespace.is_thenable(parsed)) {
+						check_invoke.call(_options, parsed);
 						return;
 					}
 
-					eligible.then(function(eligible) {
-						check_eligible(eligible, parsed);
-					});
+					parsed.then(function(parsed) {
+						// page_data = null;
+						return parsed;
+					}).then(check_invoke.bind(_options));
 				}
 
-				function check_eligible(eligible, parsed) {
+				function check_invoke(parsed) {
+					var eligible, _options = this;
+					if (!library_namespace.is_empty_object(token.parameters)
+					//
+					&& _options.elements_not_evaluated.some(function(_token) {
+						if (// _token.type === 'magic_word_function' &&
+						_token.name === '#invoke') {
+							token.not_evaluated = _token.not_evaluated
+							//
+							|| 'Cannot evaluate ' + _token;
+							library_namespace.debug(token
+							//
+							+ '展開後有無法演算的模組' + _token + '，保留模板不展開以防丟失參數。'
+							//
+							, 3, 'fetch_and_resolve_template');
+							return true;
+						}
+					})) {
+						// assert: eligible === undefined
+						// eligible = false;
+					} else {
+						eligible = !options.filter_template_to_be_expanded
+								|| options.filter_template_to_be_expanded(
+										parsed, options);
+					}
+					// 釋放記憶體。
+					_options = null;
+
+					// console.trace(parsed, eligible);
+					if (!library_namespace.is_thenable(eligible)) {
+						check_eligible.call(parsed, eligible);
+						return;
+					}
+
+					eligible.then(check_eligible.bind(parsed));
+				}
+
+				function check_eligible(eligible) {
+					var parsed = this;
 					if (!eligible) {
 						library_namespace.debug(
 						//
@@ -1204,8 +1312,9 @@ function module_code(library_namespace) {
 						delete session.templates_now_fetching[page_title];
 						check_template_data_list.forEach(function(
 								check_template_data) {
+							check_template_data(page_data, error);
 							try {
-								check_template_data(page_data, error);
+								// check_template_data(page_data, error);
 							} catch (e) {
 								library_namespace.error(
 								//
@@ -1781,8 +1890,11 @@ function module_code(library_namespace) {
 			}
 
 			// 標記並直接回傳，避免 evaluate_parsed() 重複呼叫。
-			if (options.set_not_evaluated && !options.something_not_evaluated) {
-				options.something_not_evaluated = true;
+			if (options.set_not_evaluated) {
+				if (!options.elements_not_evaluated) {
+					options.elements_not_evaluated = [];
+				}
+				options.elements_not_evaluated.push(token);
 			}
 
 			if (options.show_NYI_message) {
@@ -1841,11 +1953,15 @@ function module_code(library_namespace) {
 		}
 
 		function value_to_String(value, allow_thenable, as_key) {
+			// show_stack_length();
 			function filter_tokens(value) {
 				if (!Array.isArray(value)) {
 					return return_parameter(value);
 				}
 
+				// console.trace([ '' + value, '' + token, token ]);
+				// console.trace([ value, '' + token, token ]);
+				// console.trace(value);
 				var promise = for_each_subelement.call(value, function(token) {
 					if (token.type === 'comment')
 						return for_each_subelement.remove_token;
@@ -1904,6 +2020,8 @@ function module_code(library_namespace) {
 			}
 
 			// console.trace(value);
+			// 此處 expand_transclusion() 可能需用上
+			// options.latest_template_token_expanded。
 			var _value =
 			// /[{}]/.test(value) &&
 			expand_transclusion(value, options, template_depth_now);
@@ -1969,7 +2087,10 @@ function module_code(library_namespace) {
 			}
 
 			var parameter = get_parameter(NO);
-			parameter.some(test_content);
+			if (Array.isArray(parameter))
+				parameter.some(test_content);
+			else
+				test_content(parameter);
 			if (has_content)
 				return has_content;
 
@@ -1980,7 +2101,8 @@ function module_code(library_namespace) {
 		function general_handle_eval(handle_eval, _options) {
 			var arg_list = [], has_thenable;
 			var index = _options && _options.start_index || 1;
-			var index_end = index + (/* arg_count */handle_eval.length || 0);
+			var index_end = (index - 1)
+					+ (/* arg_count */handle_eval.length || 1);
 
 			for (; index <= index_end; index++) {
 				var value = _options && _options.test_non_empty ? is_non_empty_parameter(index)
@@ -2755,6 +2877,9 @@ function module_code(library_namespace) {
 			return value.toLocaleString('en');
 
 			// ----------------------------------------------------------------
+
+			// TODO:
+			// case 'PAGESINCAT':
 
 		case 'PAGEID':
 			var page_data = get_page_data();

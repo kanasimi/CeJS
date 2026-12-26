@@ -662,11 +662,31 @@ function module_code(library_namespace) {
 					// for_each_subelement(token, token_index, parent_of_token,
 					// depth)
 					var result;
+					result = processor(token, index, parent_token, depth);
+					// for debugging: catch error and show stack trace.
 					try {
-						result = processor(token, index, parent_token, depth);
+						// result = processor(token, index, parent_token,
+						// depth);
 					} catch (e) {
 						library_namespace.error('for_each_subelement: ' + e);
-						console.trace(String(token));
+						console.trace(e);
+						Error.stackTraceLimit = Infinity;
+						if (// ('' + (new Error).stack).length > 20_000&&
+						/(?:evaluate\.js:23\d:42[\s\S]+?){4}/
+								.test((new Error).stack)
+								&& !globalThis.meet_condition_to_stop_recursion
+						// token.toString().includes('{{#time:n|1-{{trim|{{{2}}}}}-1}}')
+						) {
+							globalThis.meet_condition_to_stop_recursion = true;
+							console.trace([ '' + token ]);
+							// console.trace(['' + token, '' + parent_token ]);
+							// throw new Error('RangeError: Maximum call stack
+							// size exceeded?');
+						}
+						Error.stackTraceLimit = 10;
+						// Error.stackTraceLimit = Infinity;
+						// console.trace(String(token));
+						// Error.stackTraceLimit = 10;
 						throw e;
 					}
 					if (use_parent_token_length

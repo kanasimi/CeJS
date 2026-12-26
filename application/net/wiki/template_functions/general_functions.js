@@ -705,6 +705,10 @@ function module_code(library_namespace) {
 		};
 	}
 
+	function expand_module_Check_for_unknown_parameters() {
+		return '';
+	}
+
 	function parse_module_Check_for_unknown_parameters(token, index, parent,
 			options) {
 		var parameters = token.parameters, valid_parameters = token.valid_parameters = new Set, valid_RegExp_parameters = token.valid_RegExp_parameters = [];
@@ -730,8 +734,11 @@ function module_code(library_namespace) {
 				}
 			}
 		}
-		token.check_template = check_template_for_unknown_parameters
-				.bind(token);
+
+		Object.assign(token, {
+			check_template : check_template_for_unknown_parameters.bind(token),
+			expand : expand_module_Check_for_unknown_parameters
+		});
 	}
 
 	// --------------------------------------------------------------------------------------------
