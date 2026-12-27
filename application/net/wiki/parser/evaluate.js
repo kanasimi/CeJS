@@ -2242,20 +2242,20 @@ function module_code(library_namespace) {
 			set_attribute(promise);
 		}
 
-		function fullurl(is_localurl) {
-			var query = get_parameter_String(2);
-			var url = encodeURI(get_parameter_String(1));
-			url = query ? (session ? session.latest_site_configurations.general.script
-					: '/w/index.php')
+		function fullurl(url, query) {
+			var general = session && session.latest_site_configurations
+					&& session.latest_site_configurations.general;
+			url = encodeURI(url);
+			url = query ? (general ? general.script : '/w/index.php')
 					+ '?title=' + url + '&' + query
-					: (session ? session.latest_site_configurations.general.articlepath
-							: '/wiki/$1').replace('$1', url);
-			if (!is_localurl) {
-				if (!session)
-					return NYI();
-				url = session.latest_site_configurations.general.server + url;
+					: (general ? general.articlepath : '/wiki/$1').replace(
+							'$1', url);
+			var server = general && general.server;
+			if (!server) {
+				server = session.API_URL.match(/^.*?(\/\/[^\/]+)/);
+				server = server && server[1] || '';
 			}
-			return url;
+			return server + url;
 		}
 
 		// TODO: https://www.mediawiki.org/wiki/Manual:PAGENAMEE_encoding
@@ -2436,7 +2436,7 @@ function module_code(library_namespace) {
 					+ (new Date).getUTCMinutes().toString().padStart(2, 0);
 
 		case 'CURRENTWEEK':
-			return new Date().format('%W');
+			return (new Date).format('%W');
 
 		case 'CURRENTTIMESTAMP':
 			return (new Date).toISOString().replace(/[\-:TZ]/g, '').replace(
@@ -2497,7 +2497,12 @@ function module_code(library_namespace) {
 					date = new Date(date);
 				}
 				// console.trace([ date_object, new Date(date) ]);
-				date = wiki_date_to_String(date, format_string, options);
+				try {
+					date = wiki_date_to_String(date, format_string, options);
+				} catch (e) {
+					console.trace([ date, format_string, options ]);
+					throw e;
+				}
 				if (date instanceof wiki_API.wiki_error)
 					return NYI();
 				return date;
@@ -2738,10 +2743,15 @@ function module_code(library_namespace) {
 			});
 
 		case 'LOCALURL':
-			return fullurl(true);
+			if (!session || !session.latest_site_configurations)
+				return NYI();
+			return general_handle_eval(function(url, query) {
+				return session.latest_site_configurations.general.server
+						+ fullurl(url, query);
+			});
 
 		case 'FULLURL':
-			return fullurl();
+			return general_handle_eval(fullurl);
 
 			// TODO:
 			// case 'CANONICALURL':
@@ -2889,9 +2899,7 @@ function module_code(library_namespace) {
 			return page_data.pageid;
 
 		case 'PAGESIZE':
-			var page_title = get_parameter_String(1),
-			//
-			get_page_length = function get_page_length(page_title) {
+			return general_handle_eval(function(page_title) {
 				var page_data = get_page_data();
 				if (!page_data)
 					return NYI();
@@ -2902,12 +2910,7 @@ function module_code(library_namespace) {
 					return NYI();
 				// console.trace(page_data.pageid);
 				return wikitext.length;
-			};
-
-			if (library_namespace.is_thenable(page_title))
-				return page_title.then(get_page_length);
-
-			return get_page_length(page_title);
+			});
 
 		case 'REVISIONID':
 			if (!token.need_subst) {
@@ -3018,6 +3021,13 @@ function module_code(library_namespace) {
 			// @see expand_transclusion()
 			var wikitext = token.toString().replace(/^({{)[^:]+:/, '$1');
 			var parsed = wiki_API.parse(wikitext, options);
+			if (!Array.isArray(parsed) || !(parsed.type in {
+				'transclusion' : true,
+				'magic_word_function' : true
+			})) {
+				library_namespace.error('evaluate_parser_function_token: '
+						+ 'Not template: ' + wikitext);
+			}
 			// TODO: SAFESUBST:在模板包含對其他模板或解析器函數的呼叫時，允許遞歸替換。
 			parsed.need_subst = true;
 			if (token.template_depth_now >= 1)
