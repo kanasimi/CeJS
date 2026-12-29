@@ -66,7 +66,8 @@ function module_code(library_namespace) {
 	function is_invalid_page_title(page_title_string) {
 		if (!page_title_string && page_title_string !== 0)
 			return true;
-		// e.g., "{{#ifexist: A#C | exists | doesn't exist }}"
+		// e.g., `{{PAGENAME:{{safesubst:#if:|{{{}}}|t}}}}`
+		// "{{#ifexist: A#C | exists | doesn't exist }}"
 		page_title_string = page_title_string.replace(/#.*$/, '').trim();
 		return !page_title_string
 				|| wiki_API.PATTERN_invalid_page_name_characters
@@ -2102,7 +2103,7 @@ function module_code(library_namespace) {
 			var arg_list = [], has_thenable;
 			var index = _options && _options.start_index || 1;
 			var index_end = (index - 1)
-					+ (/* arg_count */handle_eval.length || 1);
+					+ (_options && _options.arg_count || handle_eval.length || 1);
 
 			for (; index <= index_end; index++) {
 				var value = _options && _options.test_non_empty ? is_non_empty_parameter(index)
@@ -2141,57 +2142,21 @@ function module_code(library_namespace) {
 			return revision;
 		}
 
-		function get_page_title(remove_namespace, title) {
-			if (title === undefined)
-				title = get_parameter_String(1);
-			if (!title && options) {
+		function get_page_title(remove_namespace, page_title) {
+			if (page_title === undefined)
+				page_title = get_parameter_String(1);
+			if (!page_title && options) {
 				// [[mw:Help:Magic words#Page names]]
-				title = options[KEY_on_page_title_option]
+				page_title = options[KEY_on_page_title_option]
 				//
 				|| options.transclusion_from_page;
 			}
-			if (wiki_API.PATTERN_invalid_page_name_characters.test(title)) {
-				// e.g., `{{PAGENAME:{{safesubst:#if:|{{{}}}|t}}}}`
-				return title;
+			if (is_invalid_page_title(page_title)) {
+				return page_title;
 			}
-			title = wiki_API.normalize_title(title, options) || '';
-			return remove_namespace ? wiki_API.remove_namespace(title, options)
-					: title;
-		}
-
-		function get_interface_message(message_id) {
-			// console.trace(message_id);
-			if (!message_id || !(message_id = String(message_id).trim()))
-				return message_id;
-			if (!session.interface_messages)
-				session.interface_messages = new Map;
-			if (session.interface_messages.has(message_id))
-				return session.interface_messages.get(message_id);
-
-			return new Promise(function(resolve, reject) {
-				/**
-				 * <code>
-				[[w:en:WP:MWN#Technical details]]
-				The difference between {{MediaWiki:}} and {{int:}} is that {{MediaWiki:}} transcludes using the default language of the Wiki (i.e. English), whereas {{int:}} transcludes using the language set by the user's preferences.
-				</code>
-				 */
-				session.page('MediaWiki:' + message_id, function(page_data,
-						error) {
-					if (false && error) {
-						reject(error);
-						return;
-					}
-					var content = library_namespace.HTML_to_Unicode(!error
-							&& wiki_API.content_of(page_data)
-							|| ('⧼' + page_data.title + '⧽'));
-					library_namespace.info(
-					//
-					'get_interface_message: Cache interface message: ['
-							+ message_id + '] = ' + JSON.stringify(content));
-					session.interface_messages.set(message_id, content);
-					resolve(content);
-				});
-			});
+			page_title = wiki_API.normalize_title(page_title, options) || '';
+			return remove_namespace ? wiki_API.remove_namespace(page_title,
+					options) : page_title;
 		}
 
 		function reparse_token_name(name) {
@@ -2971,11 +2936,13 @@ function module_code(library_namespace) {
 			// ----------------------------------------------------------------
 
 		case 'NS':
-			return wiki_API.namespace(get_parameter_String(1), Object.assign({
-				get_name : true
-			}, options))
-			// e.g., '{{ns:talk2}}'
-			|| '[[:Template:Ns:' + get_parameter_String(1) + ']]';
+			return general_handle_eval(function(page_title) {
+				return wiki_API.namespace(page_title, Object.assign({
+					get_name : true
+				}, options))
+				// e.g., '{{ns:talk2}}'
+				|| '[[:Template:Ns:' + page_title + ']]';
+			});
 
 			// [[mw:Help:Magic words#Namespaces]]
 
@@ -3129,24 +3096,46 @@ function module_code(library_namespace) {
 		case 'INT':
 			// https://www.mediawiki.org/wiki/Help:Magic_words#Transclusion_modifiers
 			// https://en.wikipedia.org/wiki/Help:Magic_words#Other
-			var session = wiki_API.session_of_options(options);
-			if (!session) {
-				return NYI();
-			}
-			var page_title = get_parameter_String(1, true);
-			page_title = library_namespace.is_thenable(page_title) ? page_title
-					.then(get_interface_message)
-					: get_interface_message(page_title);
-			if (library_namespace.is_thenable(page_title) && !allow_promise) {
-				return NYI();
-			}
-			return page_title;
+			return general_handle_eval(function get_interface_message(
+					message_id) {
+				// console.trace(message_id);
+				if (!message_id || !(message_id = String(message_id).trim()))
+					return message_id;
+				if (!session.interface_messages)
+					session.interface_messages = new Map;
+				if (session.interface_messages.has(message_id))
+					return session.interface_messages.get(message_id);
+
+				return new Promise(function(resolve, reject) {
+					/**
+					 * <code>
+					[[w:en:WP:MWN#Technical details]]
+					The difference between {{MediaWiki:}} and {{int:}} is that {{MediaWiki:}} transcludes using the default language of the Wiki (i.e. English), whereas {{int:}} transcludes using the language set by the user's preferences.
+					</code>
+					 */
+					session.page('MediaWiki:' + message_id, function(page_data,
+							error) {
+						if (false && error) {
+							reject(error);
+							return;
+						}
+						var content = library_namespace.HTML_to_Unicode(!error
+								&& wiki_API.content_of(page_data)
+								|| ('⧼' + page_data.title + '⧽'));
+						library_namespace.info('get_interface_message: '
+								+ 'Cache interface message: [' + message_id
+								+ '] = ' + JSON.stringify(content));
+						session.interface_messages.set(message_id, content);
+						resolve(content);
+					});
+				});
+			});
 
 			// ----------------------------------------------------------------
 
 		case 'PLURAL':
 			// assert: Has library_namespace.gettext()
-			var check_plurality = function check_plurality(value) {
+			return general_handle_eval(function check_plurality(value) {
 				var session = wiki_API.session_of_options(options);
 				var language = session && session.language || wiki_API.language;
 				// console.trace(token, value, language);
@@ -3158,12 +3147,7 @@ function module_code(library_namespace) {
 
 				// value = wiki_API.parse(value, options);
 				return value;
-			};
-
-			var value = get_parameter_String(1, true);
-			if (library_namespace.is_thenable(value))
-				return value.then(check_plurality);
-			return check_plurality(value);
+			});
 
 			// ----------------------------------------------------------------
 
