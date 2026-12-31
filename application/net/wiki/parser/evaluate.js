@@ -1785,7 +1785,7 @@ function module_code(library_namespace) {
 			return date_value.getUTCFullYear().pad(4);
 		},
 		y : function(date_value) {
-			return date_value.getUTCYear().pad(2);
+			return (date_value.getUTCFullYear() % 100).pad(2);
 		},
 		L : function(date_value) {
 			var year = date_value.getUTCFullYear();
