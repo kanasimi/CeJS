@@ -332,8 +332,11 @@ function module_code(library_namespace) {
 
 		var index, value = token.parameters.T;
 		if (value) {
+			if (token.index_of.dt > 0)
+				value.index_of_description = token.index_of.dt;
 			// 標題轉換
 			conversion_list.title = value;
+			// 標題轉換描述 頁面標題轉換規則解釋文字。
 		}
 
 		// TODO: {{NoteTA}} 使用「1=」可以同時轉換標題和正文(T=)？
@@ -343,7 +346,7 @@ function module_code(library_namespace) {
 				continue;
 			// [[w:zh:模組:NoteTA]]
 			// @see function item_to_conversion(item) @
-			// CeL.application.net.wiki
+			// CeL.application.net.wiki.template_functions
 			value = wiki_API.parse('-{A|' + value + '}-', {
 				normalize : true,
 				with_properties : true
@@ -354,6 +357,10 @@ function module_code(library_namespace) {
 			}
 			// value.parameter_name = index;
 			value.index = token.index_of[index];
+			value.conversion_index = index;
+			// 個別用詞轉換描述 對上述單獨定義用詞轉換的解釋文字。
+			if (token.index_of['d' + index] > 0)
+				value.index_of_description = token.index_of['d' + index];
 			// console.log(value);
 			conversion_list.push(value);
 		}

@@ -219,7 +219,16 @@ function module_code(library_namespace) {
 			normalize : true,
 			with_properties : true
 		});
-		// TODO: check if conversion is invalid
+
+		if (!conversion || conversion.type !== 'convert') {
+			// TODO: deal with invalid conversion
+			// e.g.,
+			// 'zh-cn:源代码;zh-sg:启动原始码;zh-tw:啟動原始碼;zh-hk:危機解密;}--{-|危機解密'
+			// @ [[Module:CGroup/Movie]]
+			library_namespace.debug('Invalid conversion? ' + item.rule, 3,
+					'item_to_conversion');
+		}
+
 		conversion.item = item;
 		return conversion;
 	}

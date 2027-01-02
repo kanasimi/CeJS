@@ -713,7 +713,7 @@ function module_code(library_namespace) {
 
 			if (language === 'normalized rule') {
 				// @see function item_to_conversion(item) @
-				// CeL.application.net.wiki
+				// CeL.application.net.wiki.template_functions
 				var rule = parse_wikitext('-{A|'
 				// .toString('rule')
 				+ this.join(';') + '}-', {
@@ -1579,7 +1579,19 @@ function module_code(library_namespace) {
 				// e.g., -{A|=>zh-tw:tw}-
 				|| matched[1] && !(matched[2] = matched[2].trim())) {
 					// 經過改變，需再進一步處理。
-					return parse_wikitext(token, options, queue);
+					matched = parse_wikitext(token, options, queue);
+					if (flag === '-' && typeof matched === 'string') {
+						if (matched in queue.conversion_table) {
+							// queue.conversion_table[matched] = matched;
+							delete queue.conversion_table[matched];
+						}
+						if (!queue.conversion_table_deleted) {
+							queue.conversion_table_deleted = Object
+									.create(null);
+						}
+						queue.conversion_table_deleted[matched] = token;
+					}
+					return matched;
 				}
 
 				// matched.shift();
@@ -5544,8 +5556,21 @@ function module_code(library_namespace) {
 			if (queue.switches)
 				wikitext.switches = queue.switches;
 
-			if (!library_namespace.is_empty_object(queue.conversion_table))
+			if (!library_namespace.is_empty_object(queue.conversion_table)) {
 				wikitext.conversion_table = queue.conversion_table;
+				if (queue.conversion_table_deleted) {
+					Object.keys(queue.conversion_table_deleted)
+					//
+					.forEach(function(vocabulary) {
+						if (vocabulary in queue.conversion_table)
+							delete queue.conversion_table_deleted[vocabulary];
+					});
+					if (!library_namespace
+							.is_empty_object(queue.conversion_table_deleted)) {
+						wikitext.conversion_table_deleted = queue.conversion_table_deleted;
+					}
+				}
+			}
 			if (options.conversion_title)
 				wikitext.conversion_title = queue.conversion_title;
 		}
