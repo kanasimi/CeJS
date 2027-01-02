@@ -923,7 +923,8 @@ function module_code(library_namespace) {
 
 		if (conversion = conversion.join(', ')) {
 			if (small)
-				conversion += ' and '
+				// e.g., one thousand and one; one thousand, one hundred and one
+				conversion += (small < 100 ? ' and ' : ', ')
 				//
 				+ to_English_numeral_small(small);
 		} else
