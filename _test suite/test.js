@@ -1251,6 +1251,14 @@ function test_numeral() {
 		[[4022, CeL.from_positional_Chinese_numeral('〤〇〢二')], '擴充蘇州碼子'],
 	]);
 
+	all_error_count += CeL.test('English numerals', [
+		[['one hundred and one', CeL.to_English_numeral(101)]],
+		[['one thousand and one', CeL.to_English_numeral(1001)]],
+		[['one thousand, one hundred', CeL.to_English_numeral(1100)]],
+		[['twelve thousand, three hundred and forty-five', CeL.to_English_numeral(12345)]],
+		[['one million, two thousand and thirty', CeL.to_English_numeral(1002030)]],
+	]);
+
 	all_error_count += CeL.test('貨幣/currency test', [
 		[['新臺幣肆萬參拾伍圓參角肆分貳文參', CeL.to_TWD(40035.3423)], '中文貨幣/currency test'],
 	]);
